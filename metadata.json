@@ -1,0 +1,8 @@
+{
+  "name": "CoilGuard",
+  "description": "Production MRI gradient coil degradation detection and TCN-AE telemetry console with real-time WebSocket waveforms, FFT spectral diagnostics, and role-based Firestore persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

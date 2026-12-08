@@ -1,0 +1,391 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared Security Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCoilId(id) {
+      return id is string
+        && id.size() >= 2
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'ksiddhartha2008@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isRegisteredUser() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isEngineerOrAdmin() {
+      return isAdmin()
+        || (
+          isRegisteredUser()
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['engineer', 'admin']
+        );
+    }
+
+    function coilExists(coilId) {
+      return exists(/databases/$(database)/documents/coilAssets/$(coilId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['viewer', 'engineer', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCoilAsset(data) {
+      return data.keys().hasAll([
+          'coilId', 'name', 'scannerModel', 'coilAxisModel', 'fieldStrengthTesla',
+          'location', 'activeModelVersion', 'status', 'latestHealthIndex',
+          'latestResidual', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'coilId', 'name', 'scannerModel', 'coilAxisModel', 'fieldStrengthTesla',
+          'location', 'activeModelVersion', 'status', 'latestHealthIndex',
+          'latestResidual', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidCoilId(data.coilId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.scannerModel is string && data.scannerModel.size() >= 2 && data.scannerModel.size() <= 100
+        && data.coilAxisModel is string && data.coilAxisModel.size() >= 2 && data.coilAxisModel.size() <= 100
+        && data.fieldStrengthTesla is number && data.fieldStrengthTesla >= 0.5 && data.fieldStrengthTesla <= 11.7
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 120
+        && data.activeModelVersion is string && data.activeModelVersion.size() >= 2 && data.activeModelVersion.size() <= 64
+        && data.status in ['healthy', 'early_degradation', 'moderate', 'critical']
+        && data.latestHealthIndex is number && data.latestHealthIndex >= 0 && data.latestHealthIndex <= 1
+        && data.latestResidual is number && data.latestResidual >= 0 && data.latestResidual <= 10
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidThresholdConfig(data) {
+      return data.keys().hasAll([
+          'coilId', 'earlyDegradation', 'moderate', 'critical',
+          'ewmaLambda', 'windowSamples', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'coilId', 'earlyDegradation', 'moderate', 'critical',
+          'ewmaLambda', 'windowSamples', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidCoilId(data.coilId)
+        && data.earlyDegradation is number && data.earlyDegradation > 0 && data.earlyDegradation < 1
+        && data.moderate is number && data.moderate > data.earlyDegradation && data.moderate < 1
+        && data.critical is number && data.critical > data.moderate && data.critical <= 1
+        && data.ewmaLambda is number && data.ewmaLambda >= 0.05 && data.ewmaLambda <= 0.5
+        && data.windowSamples is int && data.windowSamples in [512, 1024, 2048]
+        && isValidId(data.updatedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFaultAlert(data) {
+      return data.keys().hasAll([
+          'alertId', 'coilId', 'axis', 'severity', 'faultMode',
+          'residualScore', 'healthIndex', 'message', 'acknowledged',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'alertId', 'coilId', 'axis', 'severity', 'faultMode',
+          'residualScore', 'healthIndex', 'message', 'acknowledged',
+          'acknowledgedByUid', 'acknowledgedNote', 'createdByUid',
+          'createdAt', 'updatedAt', 'acknowledgedAt'
+        ])
+        && isValidId(data.alertId)
+        && isValidCoilId(data.coilId)
+        && data.axis in ['X', 'Y', 'Z', 'MULTI']
+        && data.severity in ['early_degradation', 'moderate', 'critical']
+        && data.faultMode in [
+          'epoxies_delamination', 'turn_to_turn_short', 'coolant_cavitation',
+          'lorentz_fatigue', 'residual_drift'
+        ]
+        && data.residualScore is number && data.residualScore >= 0 && data.residualScore <= 10
+        && data.healthIndex is number && data.healthIndex >= 0 && data.healthIndex <= 1
+        && data.message is string && data.message.size() >= 4 && data.message.size() <= 300
+        && data.acknowledged is bool
+        && (!('acknowledgedByUid' in data) || data.acknowledgedByUid == null || isValidId(data.acknowledgedByUid))
+        && (!('acknowledgedNote' in data) || data.acknowledgedNote == null || (data.acknowledgedNote is string && data.acknowledgedNote.size() <= 500))
+        && (!('acknowledgedAt' in data) || data.acknowledgedAt == null || data.acknowledgedAt is timestamp)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLongitudinalSnapshot(data) {
+      return data.keys().hasAll([
+          'snapshotId', 'coilId', 'healthIndex', 'reconstructionError',
+          'rmsAccelX', 'rmsAccelY', 'rmsAccelZ', 'coolantDeltaC',
+          'fbgStrainMicro', 'recordedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'snapshotId', 'coilId', 'healthIndex', 'reconstructionError',
+          'rmsAccelX', 'rmsAccelY', 'rmsAccelZ', 'coolantDeltaC',
+          'fbgStrainMicro', 'recordedByUid', 'createdAt'
+        ])
+        && isValidId(data.snapshotId)
+        && isValidCoilId(data.coilId)
+        && data.healthIndex is number && data.healthIndex >= 0 && data.healthIndex <= 1
+        && data.reconstructionError is number && data.reconstructionError >= 0 && data.reconstructionError <= 10
+        && data.rmsAccelX is number && data.rmsAccelX >= 0 && data.rmsAccelX <= 200
+        && data.rmsAccelY is number && data.rmsAccelY >= 0 && data.rmsAccelY <= 200
+        && data.rmsAccelZ is number && data.rmsAccelZ >= 0 && data.rmsAccelZ <= 200
+        && data.coolantDeltaC is number && data.coolantDeltaC >= 0 && data.coolantDeltaC <= 40
+        && data.fbgStrainMicro is number && data.fbgStrainMicro >= 0 && data.fbgStrainMicro <= 5000
+        && isValidId(data.recordedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'logId', 'coilId', 'actorUid', 'actorEmail', 'action', 'targetId', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'logId', 'coilId', 'actorUid', 'actorEmail', 'action', 'targetId', 'summary', 'createdAt'
+        ])
+        && isValidId(data.logId)
+        && isValidCoilId(data.coilId)
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
+        && data.action in [
+          'THRESHOLD_UPDATE', 'ALERT_ACKNOWLEDGE', 'FAULT_INJECT',
+          'ROLE_UPDATE', 'BENCHMARK_RUN', 'SNAPSHOT_SAVE', 'COIL_REGISTER'
+        ]
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Rules
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapAdmin() && incoming().role == 'admin')
+          || (!isBootstrapAdmin() && incoming().role == 'viewer')
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && userId != request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isValidAdminGrant(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && (
+          (isBootstrapAdmin() && isOwner(userId) && incoming().grantedBy == userId)
+          || (isAdmin() && incoming().grantedBy == request.auth.uid)
+        );
+
+      allow update, delete: if false;
+    }
+
+    match /coilAssets/{coilId} {
+      allow get: if isValidCoilId(coilId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.coilId is string;
+
+      allow create: if isValidCoilId(coilId)
+        && isEngineerOrAdmin()
+        && isValidCoilAsset(incoming())
+        && incoming().coilId == coilId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidCoilId(coilId)
+        && isEngineerOrAdmin()
+        && isValidCoilAsset(incoming())
+        && incoming().coilId == existing().coilId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'latestHealthIndex', 'latestResidual', 'activeModelVersion', 'location', 'name', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /thresholdConfigs/{coilId} {
+      allow get: if isValidCoilId(coilId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.coilId is string;
+
+      allow create: if isValidCoilId(coilId)
+        && isEngineerOrAdmin()
+        && isValidThresholdConfig(incoming())
+        && incoming().coilId == coilId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && coilExists(coilId);
+
+      allow update: if isValidCoilId(coilId)
+        && isEngineerOrAdmin()
+        && isValidThresholdConfig(incoming())
+        && incoming().coilId == existing().coilId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'earlyDegradation', 'moderate', 'critical', 'ewmaLambda', 'windowSamples', 'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /faultAlerts/{alertId} {
+      allow get: if isValidId(alertId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.coilId is string;
+
+      allow create: if isValidId(alertId)
+        && isEngineerOrAdmin()
+        && isValidFaultAlert(incoming())
+        && incoming().alertId == alertId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().acknowledged == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && coilExists(incoming().coilId);
+
+      allow update: if isValidId(alertId)
+        && isEngineerOrAdmin()
+        && isValidFaultAlert(incoming())
+        && incoming().alertId == existing().alertId
+        && incoming().coilId == existing().coilId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().acknowledged == false
+            && incoming().acknowledged == true
+            && incoming().acknowledgedByUid == request.auth.uid
+            && incoming().acknowledgedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'acknowledged', 'acknowledgedByUid', 'acknowledgedNote', 'acknowledgedAt', 'updatedAt'
+            ])
+          )
+          || isAdmin()
+        );
+
+      allow delete: if false;
+    }
+
+    match /longitudinalSnapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.coilId is string;
+
+      allow create: if isValidId(snapshotId)
+        && isEngineerOrAdmin()
+        && isValidLongitudinalSnapshot(incoming())
+        && incoming().snapshotId == snapshotId
+        && incoming().recordedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && coilExists(incoming().coilId);
+
+      allow update, delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isEngineerOrAdmin();
+      allow list: if isEngineerOrAdmin() && resource.data.actorUid is string;
+
+      // Immutable server-written audit trail: clients cannot forge or omit audit entries
+      allow create: if false;
+      allow update, delete: if false;
+    }
+  }
+}

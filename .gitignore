@@ -1,0 +1,25 @@
+# Dependencies & build output
+node_modules/
+build/
+dist/
+coverage/
+
+# Environment & secret credential files (never ignore *.json broadly)
+.env*
+!.env.example
+*serviceAccount*.json
+*-key.json
+credentials*.json
+
+# Firebase local logs & cache
+firebase-debug.log*
+firestore-debug.log*
+.firebase/
+
+# Local verification, AI Studio metadata, OS & IDE cruft
+.playwright-cli/
+.aistudio/
+.DS_Store
+*.log
+.vscode/
+.idea/
