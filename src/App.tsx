@@ -23,6 +23,7 @@ import {
   syncUserProfile,
 } from './lib/firestore-service';
 import { seedFleetOnServer, useTelemetryWebSocket } from './lib/api-client';
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -33,6 +34,7 @@ import { AlertsView } from './views/AlertsView';
 import { SettingsView } from './views/SettingsView';
 
 function CoilGuardWorkspace() {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [selectedCoilId, setSelectedCoilId] = useState<string>(SEED_COILS[0].coilId);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -225,7 +227,7 @@ function CoilGuardWorkspace() {
                 onClick={() => setAuthError(null)}
                 className="underline shrink-0"
               >
-                Dismiss
+                {t.common.dismiss}
               </button>
             </div>
           )}
@@ -303,7 +305,9 @@ function CoilGuardWorkspace() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <CoilGuardWorkspace />
+      <LanguageProvider>
+        <CoilGuardWorkspace />
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

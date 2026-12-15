@@ -325,3 +325,112 @@ test('TelemetryEngine enforces 3-frame hysteresis and 15-minute cooldown before 
   engine.computeNextFrame('bay-02-15t-wide', t0 + 3000 + ALERT_COOLDOWN_MS + 1000, true);
   assert.equal(emitted.length, 2);
 });
+
+test('Normalized spec REST endpoints, CORS headers, X-Request-Id, and WS dynamic subscribe mode work', async () => {
+  const srv = await startTestServer();
+  try {
+    // 1. Health includes scorerEngine + isTrainedModel + X-Request-Id
+    const healthRes = await fetch(`${srv.baseUrl}/api/health`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(healthRes.status, 200);
+    assert.ok(healthRes.headers.get('x-request-id'));
+    assert.equal(healthRes.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+    const healthJson = (await healthRes.json()) as {
+      scorerEngine: string;
+      isTrainedModel: boolean;
+    };
+    assert.equal(healthJson.scorerEngine, 'analytical-tcn-proxy');
+    assert.equal(healthJson.isTrainedModel, false);
+
+    // 2. /api/coils includes both legacy coils and normalized assets
+    const coilsRes = await fetch(`${srv.baseUrl}/api/coils`);
+    assert.equal(coilsRes.status, 200);
+    const coilsJson = (await coilsRes.json()) as {
+      coils: unknown[];
+      assets: Array<{ id: string; channels: unknown[] }>;
+    };
+    assert.ok(coilsJson.coils.length >= 3);
+    assert.ok(coilsJson.assets.length >= 3);
+    assert.equal(coilsJson.assets[0].channels.length, 3);
+
+    // 3. /api/coils/:id/channels and /api/coils/:id/severity
+    const chRes = await fetch(`${srv.baseUrl}/api/coils/bay-01-3t-neuro/channels`);
+    assert.equal(chRes.status, 200);
+    const chJson = (await chRes.json()) as { channels: Array<{ id: string }> };
+    assert.equal(chJson.channels.length, 3);
+
+    const sevRes = await fetch(`${srv.baseUrl}/api/coils/bay-01-3t-neuro/severity`);
+    assert.equal(sevRes.status, 200);
+    const sevJson = (await sevRes.json()) as {
+      coilId: string;
+      stageThresholds: { early: number; moderate: number; critical: number };
+    };
+    assert.equal(sevJson.coilId, 'bay-01-3t-neuro');
+    assert.ok(sevJson.stageThresholds.early < sevJson.stageThresholds.critical);
+
+    // 4. /api/telemetry/history validation & response
+    const badHist = await fetch(`${srv.baseUrl}/api/telemetry/history`);
+    assert.equal(badHist.status, 400);
+
+    const okHist = await fetch(`${srv.baseUrl}/api/telemetry/history?coilId=bay-01-3t-neuro&range=24H`);
+    assert.equal(okHist.status, 200);
+    const histJson = (await okHist.json()) as {
+      coilId: string;
+      series: unknown[];
+      anomalyScores: unknown[];
+    };
+    assert.equal(histJson.coilId, 'bay-01-3t-neuro');
+    assert.equal(histJson.series.length, 24);
+    assert.ok(histJson.anomalyScores.length > 0);
+
+    // 5. /api/alerts requires authentication and returns normalized alerts + records
+    const unauthAlerts = await fetch(`${srv.baseUrl}/api/alerts`);
+    assert.equal(unauthAlerts.status, 401);
+
+    const authAlerts = await fetch(`${srv.baseUrl}/api/alerts?coilId=bay-01-3t-neuro`, {
+      headers: { Authorization: 'Bearer token-viewer' },
+    });
+    assert.equal(authAlerts.status, 200);
+    const alertsJson = (await authAlerts.json()) as { alerts: unknown[]; records: unknown[] };
+    assert.ok(Array.isArray(alertsJson.alerts));
+    assert.ok(Array.isArray(alertsJson.records));
+
+    // 6. WebSocket dynamic subscribe & normalized mode emits vibration/anomalyScore/severityUpdate
+    const ws = new WebSocket(`${srv.wsBase}/ws?coilId=bay-01-3t-neuro`, [
+      'coilguard-ws',
+      'token-viewer',
+    ]);
+    const received: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.on('message', (raw) => {
+        received.push(JSON.parse(raw.toString()));
+        if (received.some((m) => m.type === 'severityUpdate')) {
+          resolve();
+        }
+      });
+      ws.once('open', () => {
+        ws.send(
+          JSON.stringify({
+            type: 'subscribe',
+            coilId: 'bay-02-15t-wide',
+            mode: 'normalized',
+          })
+        );
+      });
+      ws.once('error', reject);
+    });
+
+    assert.ok(received.some((m) => m.type === 'vibration'));
+    assert.ok(received.some((m) => m.type === 'anomalyScore'));
+    assert.ok(
+      received.some(
+        (m) => m.type === 'severityUpdate' && m.payload.coilId === 'bay-02-15t-wide'
+      )
+    );
+    ws.close();
+  } finally {
+    await srv.close();
+  }
+});
+

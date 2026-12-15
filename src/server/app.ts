@@ -10,10 +10,17 @@ import {
   RoleUpdateSchema,
   SnapshotCreateSchema,
   ThresholdInputSchema,
+  type TelemetryFrame,
 } from '../shared/schemas';
+import {
+  alertToServerMessage,
+  frameToServerMessages,
+  toAnomalyAlert,
+} from '../shared/contracts';
 import { buildHistoricalSeries, type LongitudinalPoint } from '../shared/dsp';
 import {
   acknowledgeAlertAndAuditAdmin,
+  fetchFaultAlertsAdmin,
   fetchRecentSnapshotsAdmin,
   isPermissionDeniedError,
   loadHydrationStateFromFirestore,
@@ -27,10 +34,13 @@ import {
   writeThresholdConfigAndAuditAdmin,
   type TokenVerifierFn,
 } from './firebaseAdmin';
+import { logger } from './logger';
 import {
+  createCorsMiddleware,
   createFirebaseAuthMiddleware,
   createRateLimiter,
   isAllowedOrigin,
+  requestCorrelationMiddleware,
   requireRole,
   securityHeadersMiddleware,
   strictOriginCheck,
@@ -46,6 +56,11 @@ export interface CreateServerOptions {
   mutateLimitMax?: number;
   readLimitMax?: number;
   skipFirestoreSideEffects?: boolean;
+}
+
+interface WsClientMeta {
+  coilId: string;
+  normalizedMode: boolean;
 }
 
 export async function createCoilGuardServer(options: CreateServerOptions = {}): Promise<{
@@ -64,8 +79,28 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use(requestCorrelationMiddleware);
+  app.use(createCorsMiddleware());
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '64kb' }));
+
+  app.use('/api', (req: AuthenticatedRequest, res, next) => {
+    const startMs = Date.now();
+    res.on('finish', () => {
+      logger.info(
+        {
+          requestId: req.requestId,
+          method: req.method,
+          path: req.originalUrl,
+          statusCode: res.statusCode,
+          durationMs: Date.now() - startMs,
+          uid: req.authUser?.uid,
+        },
+        'api_request'
+      );
+    });
+    next();
+  });
 
   const apiReadLimiter = createRateLimiter({
     windowMs: 60_000,
@@ -79,20 +114,81 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
 
   // WebSocket client room registry keyed by coilId
   const subscribers = new Map<string, Set<WebSocket>>();
+  const clientMeta = new WeakMap<WebSocket, WsClientMeta>();
 
-  function broadcastCoilFrame(coilId: string, frame: unknown) {
+  function attachSocketToRoom(ws: WebSocket, coilId: string, normalizedMode: boolean) {
+    const prev = clientMeta.get(ws);
+    if (prev && prev.coilId !== coilId) {
+      const prevRoom = subscribers.get(prev.coilId);
+      prevRoom?.delete(ws);
+      if (prevRoom && prevRoom.size === 0) {
+        subscribers.delete(prev.coilId);
+      }
+    }
+    let room = subscribers.get(coilId);
+    if (!room) {
+      room = new Set();
+      subscribers.set(coilId, room);
+    }
+    room.add(ws);
+    clientMeta.set(ws, { coilId, normalizedMode });
+  }
+
+  function sendFrameToSocket(ws: WebSocket, frame: TelemetryFrame, normalizedMode: boolean) {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (normalizedMode) {
+      for (const msg of frameToServerMessages(frame)) {
+        ws.send(JSON.stringify(msg));
+      }
+    } else {
+      ws.send(JSON.stringify({ type: 'telemetry:frame', payload: frame }));
+    }
+  }
+
+  function broadcastCoilFrame(coilId: string, frame: TelemetryFrame) {
     const clients = subscribers.get(coilId);
     if (!clients || clients.size === 0) return;
-    const serialized = JSON.stringify({ type: 'telemetry:frame', payload: frame });
+    const legacySerialized = JSON.stringify({ type: 'telemetry:frame', payload: frame });
+    let normalizedSerialized: string[] | null = null;
+
     for (const ws of clients) {
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      const meta = clientMeta.get(ws);
+      if (meta?.normalizedMode) {
+        if (!normalizedSerialized) {
+          normalizedSerialized = frameToServerMessages(frame).map((m) => JSON.stringify(m));
+        }
+        for (const msg of normalizedSerialized) {
+          ws.send(msg);
+        }
+      } else {
+        ws.send(legacySerialized);
+      }
+    }
+  }
+
+  function broadcastNormalizedAlert(coilId: string, alert: ReturnType<typeof toAnomalyAlert>) {
+    const clients = subscribers.get(coilId);
+    if (!clients || clients.size === 0) return;
+    const serialized = JSON.stringify(alertToServerMessage(alert));
+    for (const ws of clients) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      if (clientMeta.get(ws)?.normalizedMode) {
         ws.send(serialized);
       }
     }
   }
 
-  if (!skipFirestore) {
-    engine.setAlertListener((alert) => {
+  engine.setAlertListener((alert) => {
+    broadcastNormalizedAlert(alert.coilId, {
+      id: `alt-${Date.now()}`,
+      coilId: alert.coilId,
+      severity: alert.severity,
+      message: alert.message,
+      timestamp: new Date().toISOString(),
+      acknowledged: false,
+    });
+    if (!skipFirestore) {
       void writeFaultAlertAndAuditAdmin({
         coilId: alert.coilId,
         axis: alert.axis,
@@ -105,23 +201,48 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
         actorEmail: 'telemetry-engine@coilguard.local',
         auditAction: 'FAULT_INJECT',
       });
-    });
-  }
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // REST API Routes
   // ---------------------------------------------------------------------------
   app.get('/api/health', (_req, res) => {
+    const scorer = engine.getScorerMetadata();
     res.json({
       status: 'ok',
       engine: 'tcn-ae-20khz',
+      scorerEngine: scorer.engine,
+      isTrainedModel: scorer.isTrainedModel,
       coilsMonitored: engine.listCoils().length,
       timestamp: new Date().toISOString(),
     });
   });
 
   app.get('/api/coils', apiReadLimiter, (_req, res) => {
-    res.json({ coils: engine.listCoils() });
+    res.json({
+      coils: engine.listCoils(),
+      assets: engine.listNormalizedCoils(),
+    });
+  });
+
+  app.get('/api/coils/:id/channels', apiReadLimiter, (req, res) => {
+    const coilId = req.params.id;
+    if (!ID_PATTERN.test(coilId) || !engine.hasCoil(coilId)) {
+      return res.status(404).json({ error: 'Unknown gradient coil identifier' });
+    }
+    return res.json({
+      coilId,
+      channels: engine.getChannels(coilId) ?? [],
+    });
+  });
+
+  app.get('/api/coils/:id/severity', apiReadLimiter, (req, res) => {
+    const coilId = req.params.id;
+    if (!ID_PATTERN.test(coilId) || !engine.hasCoil(coilId)) {
+      return res.status(404).json({ error: 'Unknown gradient coil identifier' });
+    }
+    return res.json(engine.getSeverityState(coilId));
   });
 
   app.get('/api/coils/:coilId/telemetry/snapshot', apiReadLimiter, (req, res) => {
@@ -133,18 +254,14 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
     return res.json(snapshot);
   });
 
-  app.get('/api/coils/:coilId/history', apiReadLimiter, async (req, res) => {
-    const coilId = req.params.coilId;
-    if (!ID_PATTERN.test(coilId) || !engine.hasCoil(coilId)) {
-      return res.status(404).json({ error: 'Unknown gradient coil identifier' });
-    }
-    const rawRange = String(req.query.range || '7D');
+  async function buildHistoryResponse(coilId: string, rawRange: string) {
     const range: '24H' | '7D' | '30D' | '90D' =
       rawRange === '24H' || rawRange === '7D' || rawRange === '30D' || rawRange === '90D'
         ? rawRange
         : '7D';
 
     const snap = engine.getSnapshot(coilId);
+    const earlyThresh = snap?.thresholds.earlyDegradation ?? 0.35;
     if (!skipFirestore) {
       const persisted = await fetchRecentSnapshotsAdmin(coilId, 36);
       if (persisted.length >= 2) {
@@ -162,13 +279,91 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
             coolantDeltaC: row.coolantDeltaC,
           };
         });
-        return res.json({ coilId, range, source: 'firestore', series });
+        return {
+          coilId,
+          range,
+          source: 'firestore',
+          series,
+          anomalyScores: series.map((pt) => ({
+            timestamp: pt.timestampIso,
+            score: pt.ewmaResidual,
+            threshold: earlyThresh,
+          })),
+          readings: engine.getRecentVibrationReadings(coilId),
+        };
       }
     }
 
     const series = buildHistoricalSeries(coilId, range, snap?.metrics.healthIndex ?? 0.85);
-    return res.json({ coilId, range, source: 'live-window', series });
+    const liveScores = engine.getRecentAnomalyScores(coilId);
+    return {
+      coilId,
+      range,
+      source: 'live-window',
+      series,
+      anomalyScores:
+        liveScores.length > 0
+          ? liveScores
+          : series.map((pt) => ({
+              timestamp: pt.timestampIso,
+              score: pt.ewmaResidual,
+              threshold: earlyThresh,
+            })),
+      readings: engine.getRecentVibrationReadings(coilId),
+    };
+  }
+
+  app.get('/api/coils/:coilId/history', apiReadLimiter, async (req, res) => {
+    const coilId = req.params.coilId;
+    if (!ID_PATTERN.test(coilId) || !engine.hasCoil(coilId)) {
+      return res.status(404).json({ error: 'Unknown gradient coil identifier' });
+    }
+    const payload = await buildHistoryResponse(coilId, String(req.query.range || '7D'));
+    return res.json(payload);
   });
+
+  app.get('/api/telemetry/history', apiReadLimiter, async (req, res) => {
+    const coilId = String(req.query.coilId || '');
+    if (!coilId || !ID_PATTERN.test(coilId)) {
+      return res.status(400).json({ error: 'Missing or invalid coilId query parameter' });
+    }
+    if (!engine.hasCoil(coilId)) {
+      return res.status(404).json({ error: 'Unknown gradient coil identifier' });
+    }
+    const payload = await buildHistoryResponse(coilId, String(req.query.range || '7D'));
+    return res.json(payload);
+  });
+
+  app.get(
+    '/api/alerts',
+    requireAuth,
+    apiReadLimiter,
+    requireRole(['viewer', 'engineer', 'admin']),
+    async (req, res) => {
+      const coilIdParam = req.query.coilId ? String(req.query.coilId) : undefined;
+      if (coilIdParam && (!ID_PATTERN.test(coilIdParam) || !engine.hasCoil(coilIdParam))) {
+        return res.status(404).json({ error: 'Unknown gradient coil identifier' });
+      }
+      if (!skipFirestore) {
+        const fsAlerts = await fetchFaultAlertsAdmin(50);
+        if (fsAlerts && fsAlerts.length > 0) {
+          const filtered = coilIdParam
+            ? fsAlerts.filter((a) => a.coilId === coilIdParam)
+            : fsAlerts;
+          return res.json({
+            source: 'firestore',
+            alerts: filtered.map(toAnomalyAlert),
+            records: filtered,
+          });
+        }
+      }
+      return res.json({
+        source: 'engine-memory',
+        alerts: engine.listAlerts(coilIdParam),
+        records: engine.listAlertRecords(coilIdParam),
+      });
+    }
+  );
 
   app.post(
     '/api/telemetry/analyze-window',
@@ -191,7 +386,11 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
       const analysis = await engine.analyzeBenchmark(coilId, preset, customSamples);
       const presetName = customSamples ? 'custom_window' : preset;
 
-      if (!skipFirestore && req.authUser && (req.authUser.role !== 'viewer' || req.authUser.isBootstrapAdmin)) {
+      if (
+        !skipFirestore &&
+        req.authUser &&
+        (req.authUser.role !== 'viewer' || req.authUser.isBootstrapAdmin)
+      ) {
         void writeAuditLogAdmin({
           coilId,
           actorUid: req.authUser.uid,
@@ -319,6 +518,11 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
       }
 
       if (skipFirestore || !req.authUser) {
+        engine.acknowledgeAlertInMemory(
+          parsed.data.alertId,
+          parsed.data.note,
+          req.authUser?.uid ?? 'test'
+        );
         return res.json({ ok: true, alertId });
       }
 
@@ -329,6 +533,7 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
           actorUid: req.authUser.uid,
           actorEmail: req.authUser.email,
         });
+        engine.acknowledgeAlertInMemory(parsed.data.alertId, parsed.data.note, req.authUser.uid);
         return res.json({ ok: true, alertId: parsed.data.alertId });
       } catch (err) {
         if (isPermissionDeniedError(err)) {
@@ -541,32 +746,65 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
     const requestedCoil = url.searchParams.get('coilId') || 'bay-01-3t-neuro';
-    const coilId =
+    const normalizedMode = url.searchParams.get('mode') === 'normalized';
+    const initialCoilId =
       ID_PATTERN.test(requestedCoil) && engine.hasCoil(requestedCoil)
         ? requestedCoil
         : 'bay-01-3t-neuro';
 
-    let room = subscribers.get(coilId);
-    if (!room) {
-      room = new Set();
-      subscribers.set(coilId, room);
-    }
-    room.add(ws);
+    attachSocketToRoom(ws, initialCoilId, normalizedMode);
 
-    const initial = engine.getSnapshot(coilId);
-    if (initial && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'telemetry:frame', payload: initial }));
+    const initial = engine.getSnapshot(initialCoilId);
+    if (initial) {
+      sendFrameToSocket(ws, initial, normalizedMode);
     }
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString()) as {
+          type?: string;
+          coilId?: string;
+          mode?: string;
+        };
+        if (
+          msg.type === 'subscribe' &&
+          typeof msg.coilId === 'string' &&
+          ID_PATTERN.test(msg.coilId) &&
+          engine.hasCoil(msg.coilId)
+        ) {
+          const nextMode =
+            msg.mode === 'normalized'
+              ? true
+              : msg.mode === 'frame'
+              ? false
+              : clientMeta.get(ws)?.normalizedMode ?? false;
+          attachSocketToRoom(ws, msg.coilId, nextMode);
+          const snap = engine.getSnapshot(msg.coilId);
+          if (snap) {
+            sendFrameToSocket(ws, snap, nextMode);
+          }
+        }
+      } catch {
+        // Ignore malformed client control messages
+      }
+    });
 
     ws.on('close', () => {
-      room?.delete(ws);
-      if (room && room.size === 0) {
-        subscribers.delete(coilId);
+      const meta = clientMeta.get(ws);
+      if (meta) {
+        const room = subscribers.get(meta.coilId);
+        room?.delete(ws);
+        if (room && room.size === 0) {
+          subscribers.delete(meta.coilId);
+        }
       }
     });
 
     ws.on('error', () => {
-      room?.delete(ws);
+      const meta = clientMeta.get(ws);
+      if (meta) {
+        subscribers.get(meta.coilId)?.delete(ws);
+      }
     });
   });
 

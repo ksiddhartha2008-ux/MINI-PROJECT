@@ -16,6 +16,7 @@ import {
   type UserRole,
 } from '../shared/schemas';
 import { SEED_ALERTS, SEED_COILS, SEED_THRESHOLDS } from '../data/seedFleet';
+import { logger } from './logger';
 
 const adminApp = getApps().length
   ? getApp()
@@ -183,12 +184,15 @@ export async function loadHydrationStateFromFirestore(): Promise<{
     return { coils, thresholds, hydratedFromFirestore: true };
   } catch (err) {
     if (isPermissionDeniedError(err)) {
-      console.warn(
+      logger.warn(
         'Firestore Admin hydration skipped (IAM permission not granted on project yet); using baseline seed configuration.'
       );
       return { coils: [], thresholds: {}, hydratedFromFirestore: false };
     }
-    console.warn('Firestore Admin hydration unavailable:', err instanceof Error ? err.message : err);
+    logger.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      'Firestore Admin hydration unavailable'
+    );
     return { coils: [], thresholds: {}, hydratedFromFirestore: false };
   }
 }
@@ -238,7 +242,7 @@ export async function writeAuditLogAdmin(params: {
     return true;
   } catch (err) {
     if (!isPermissionDeniedError(err)) {
-      console.warn('Audit log write failed:', err instanceof Error ? err.message : err);
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Audit log write failed');
     }
     return false;
   }
@@ -292,7 +296,7 @@ export async function writeThresholdConfigAndAuditAdmin(params: {
     return true;
   } catch (err) {
     if (!isPermissionDeniedError(err)) {
-      console.warn('Threshold write failed:', err instanceof Error ? err.message : err);
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Threshold write failed');
     }
     return false;
   }
@@ -345,7 +349,7 @@ export async function writeFaultAlertAndAuditAdmin(params: {
     return alertId;
   } catch (err) {
     if (!isPermissionDeniedError(err)) {
-      console.warn('Fault alert write failed:', err instanceof Error ? err.message : err);
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Fault alert write failed');
     }
     return null;
   }
@@ -441,7 +445,10 @@ export async function writeLongitudinalSnapshotAdmin(params: {
     return snapshotId;
   } catch (err) {
     if (!isPermissionDeniedError(err)) {
-      console.warn('Longitudinal snapshot write failed:', err instanceof Error ? err.message : err);
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Longitudinal snapshot write failed'
+      );
     }
     return null;
   }
@@ -541,5 +548,39 @@ export async function seedFleetIfEmptyAdmin(actorUid: string, actorEmail: string
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function fetchFaultAlertsAdmin(maxAlerts = 50): Promise<FaultAlertRecord[] | null> {
+  try {
+    const snap = await adminDb
+      .collection('faultAlerts')
+      .orderBy('createdAt', 'desc')
+      .limit(maxAlerts)
+      .get();
+
+    const rows: FaultAlertRecord[] = [];
+    snap.forEach((d) => {
+      const data = d.data();
+      const ts = data.createdAt instanceof Timestamp ? data.createdAt.toDate() : new Date();
+      rows.push({
+        alertId: String(data.alertId ?? d.id),
+        coilId: String(data.coilId),
+        axis: (data.axis as CoilAxis) ?? 'MULTI',
+        severity: (data.severity as Exclude<SeverityStage, 'healthy'>) ?? 'early_degradation',
+        faultMode: (data.faultMode as FaultAlertRecord['faultMode']) ?? 'residual_drift',
+        residualScore: Number(data.residualScore ?? 0),
+        healthIndex: Number(data.healthIndex ?? 1),
+        message: String(data.message ?? ''),
+        acknowledged: Boolean(data.acknowledged),
+        acknowledgedByUid: data.acknowledgedByUid ? String(data.acknowledgedByUid) : null,
+        acknowledgedNote: data.acknowledgedNote ? String(data.acknowledgedNote) : null,
+        createdByUid: String(data.createdByUid ?? 'system'),
+        createdAtIso: ts.toISOString(),
+      });
+    });
+    return rows;
+  } catch {
+    return null;
   }
 }

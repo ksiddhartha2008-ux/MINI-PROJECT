@@ -2,14 +2,34 @@ import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { auth } from './firebase';
 import type {
+  AnomalyAlert,
+  AnomalyScorePoint,
   BenchmarkAnalyzeSchema,
   FaultInjectionInput,
+  FaultSeverityState,
+  SensorChannel,
   SnapshotCreateInput,
   TelemetryFrame,
   ThresholdInput,
   UserRole,
+  VibrationReading,
 } from '../shared/schemas';
 import type { LongitudinalPoint } from '../shared/dsp';
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const WS_BASE_URL = (import.meta.env.VITE_WS_URL || '').replace(/\/+$/, '');
+
+function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
+
+function buildWsUrl(coilId: string): string {
+  if (WS_BASE_URL) {
+    return `${WS_BASE_URL}/ws?coilId=${encodeURIComponent(coilId)}`;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws?coilId=${encodeURIComponent(coilId)}`;
+}
 
 async function authHeaders(): Promise<HeadersInit> {
   const headers: Record<string, string> = {
@@ -33,23 +53,61 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
+export async function fetchScorerHealth(): Promise<{
+  status: string;
+  engine: string;
+  scorerEngine: string;
+  isTrainedModel: boolean;
+}> {
+  const res = await fetch(apiUrl('/api/health'));
+  return parseJsonResponse(res);
+}
+
 export async function fetchSnapshotFromServer(coilId: string): Promise<TelemetryFrame> {
-  const res = await fetch(`/api/coils/${encodeURIComponent(coilId)}/telemetry/snapshot`);
+  const res = await fetch(apiUrl(`/api/coils/${encodeURIComponent(coilId)}/telemetry/snapshot`));
   return parseJsonResponse<TelemetryFrame>(res);
+}
+
+export async function fetchCoilChannelsFromServer(
+  coilId: string
+): Promise<{ coilId: string; channels: SensorChannel[] }> {
+  const res = await fetch(apiUrl(`/api/coils/${encodeURIComponent(coilId)}/channels`));
+  return parseJsonResponse(res);
+}
+
+export async function fetchCoilSeverityFromServer(coilId: string): Promise<FaultSeverityState> {
+  const res = await fetch(apiUrl(`/api/coils/${encodeURIComponent(coilId)}/severity`));
+  return parseJsonResponse<FaultSeverityState>(res);
 }
 
 export async function fetchHistoryFromServer(
   coilId: string,
   range: '24H' | '7D' | '30D' | '90D'
-): Promise<{ coilId: string; range: string; series: LongitudinalPoint[] }> {
+): Promise<{
+  coilId: string;
+  range: string;
+  series: LongitudinalPoint[];
+  anomalyScores?: AnomalyScorePoint[];
+  readings?: VibrationReading[];
+}> {
   const res = await fetch(
-    `/api/coils/${encodeURIComponent(coilId)}/history?range=${encodeURIComponent(range)}`
+    apiUrl(`/api/telemetry/history?coilId=${encodeURIComponent(coilId)}&range=${encodeURIComponent(range)}`)
   );
   return parseJsonResponse(res);
 }
 
+export async function fetchAlertsFromServer(
+  coilId?: string
+): Promise<{ alerts: AnomalyAlert[] }> {
+  const qs = coilId ? `?coilId=${encodeURIComponent(coilId)}` : '';
+  const res = await fetch(apiUrl(`/api/alerts${qs}`), {
+    headers: await authHeaders(),
+  });
+  return parseJsonResponse(res);
+}
+
 export async function injectFaultOnServer(payload: FaultInjectionInput): Promise<TelemetryFrame> {
-  const res = await fetch('/api/telemetry/fault-inject', {
+  const res = await fetch(apiUrl('/api/telemetry/fault-inject'), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify(payload),
@@ -58,7 +116,7 @@ export async function injectFaultOnServer(payload: FaultInjectionInput): Promise
 }
 
 export async function syncThresholdsOnServer(payload: ThresholdInput): Promise<TelemetryFrame> {
-  const res = await fetch('/api/telemetry/thresholds/sync', {
+  const res = await fetch(apiUrl('/api/telemetry/thresholds/sync'), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify(payload),
@@ -70,7 +128,7 @@ export async function acknowledgeAlertOnServer(
   alertId: string,
   note: string
 ): Promise<{ ok: boolean; alertId: string }> {
-  const res = await fetch(`/api/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+  const res = await fetch(apiUrl(`/api/alerts/${encodeURIComponent(alertId)}/acknowledge`), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify({ note }),
@@ -82,7 +140,7 @@ export async function saveSnapshotOnServer(
   coilId: string,
   payload: SnapshotCreateInput
 ): Promise<{ snapshotId: string; coilId: string }> {
-  const res = await fetch(`/api/coils/${encodeURIComponent(coilId)}/snapshots`, {
+  const res = await fetch(apiUrl(`/api/coils/${encodeURIComponent(coilId)}/snapshots`), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify(payload),
@@ -94,7 +152,7 @@ export async function updateUserRoleOnServer(
   targetUid: string,
   role: UserRole
 ): Promise<{ ok: boolean; uid: string; role: UserRole }> {
-  const res = await fetch(`/api/admin/users/${encodeURIComponent(targetUid)}/role`, {
+  const res = await fetch(apiUrl(`/api/admin/users/${encodeURIComponent(targetUid)}/role`), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify({ role }),
@@ -103,7 +161,7 @@ export async function updateUserRoleOnServer(
 }
 
 export async function seedFleetOnServer(): Promise<{ seeded: boolean }> {
-  const res = await fetch('/api/coils/seed', {
+  const res = await fetch(apiUrl('/api/coils/seed'), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify({}),
@@ -128,11 +186,12 @@ export async function analyzeBenchmarkWindow(
     coolantDeltaC: number;
     fbgStrainMicro: number;
     acousticDb: number;
+    modelEngine?: string;
     waveform: TelemetryFrame['waveform'];
     fftSpectrum: TelemetryFrame['fftSpectrum'];
   };
 }> {
-  const res = await fetch('/api/telemetry/analyze-window', {
+  const res = await fetch(apiUrl('/api/telemetry/analyze-window'), {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify(payload),
@@ -147,16 +206,22 @@ export function useTelemetryWebSocket(coilId: string, paused: boolean, authentic
   const wsRef = useRef<WebSocket | null>(null);
   const retryRef = useRef<number | null>(null);
   const pausedRef = useRef(paused);
+  const activeCoilRef = useRef(coilId);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
 
   useEffect(() => {
-    let active = true;
-    let attempt = 0;
+    activeCoilRef.current = coilId;
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'subscribe', coilId }));
+    }
+  }, [coilId]);
 
-    // Fetch immediate HTTP snapshot so initial view renders immediately
+  useEffect(() => {
+    let active = true;
     fetchSnapshotFromServer(coilId)
       .then((snap) => {
         if (active && !pausedRef.current) setFrame(snap);
@@ -164,6 +229,14 @@ export function useTelemetryWebSocket(coilId: string, paused: boolean, authentic
       .catch(() => {
         // Non-fatal fallback
       });
+    return () => {
+      active = false;
+    };
+  }, [coilId]);
+
+  useEffect(() => {
+    let active = true;
+    let attempt = 0;
 
     if (!authenticated) {
       setConnected(false);
@@ -179,8 +252,7 @@ export function useTelemetryWebSocket(coilId: string, paused: boolean, authentic
         const token = await auth.currentUser.getIdToken();
         if (!active) return;
 
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${protocol}//${window.location.host}/ws?coilId=${encodeURIComponent(coilId)}`;
+        const url = buildWsUrl(activeCoilRef.current);
         const ws = new WebSocket(url, ['coilguard-ws', token]);
         wsRef.current = ws;
 
@@ -189,13 +261,14 @@ export function useTelemetryWebSocket(coilId: string, paused: boolean, authentic
           attempt = 0;
           setConnected(true);
           setError(null);
+          ws.send(JSON.stringify({ type: 'subscribe', coilId: activeCoilRef.current }));
         };
 
         ws.onmessage = (event) => {
           if (!active || pausedRef.current) return;
           try {
             const msg = JSON.parse(event.data);
-            if (msg.type === 'telemetry:frame' && msg.payload?.coilId === coilId) {
+            if (msg.type === 'telemetry:frame' && msg.payload?.coilId === activeCoilRef.current) {
               setFrame(msg.payload as TelemetryFrame);
             }
           } catch {
@@ -233,7 +306,7 @@ export function useTelemetryWebSocket(coilId: string, paused: boolean, authentic
         wsRef.current = null;
       }
     };
-  }, [coilId, authenticated]);
+  }, [authenticated]);
 
   return { frame, connected, error, setFrame };
 }

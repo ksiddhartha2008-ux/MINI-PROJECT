@@ -127,9 +127,140 @@ test('1024-point Hann FFT resolves +/-180 Hz sidebands and downsamples to <= 128
   assert.ok(valley && valley.magnitudeDb < -15);
 });
 
+import {
+  buildCoilChannels,
+  frameToServerMessages,
+  toAnomalyAlert,
+  toCoilAsset,
+  toFaultSeverityState,
+} from './contracts';
+import { PlaceholderTcnAeScorer } from './tcnAdapter';
+import type { CoilAssetRecord, FaultAlertRecord, TelemetryFrame } from './schemas';
+
 test('buildHistoricalSeries uses live nowMs wall-clock anchor rather than static date', () => {
   const customNow = Date.UTC(2027, 4, 15, 14, 30, 0);
   const series = buildHistoricalSeries('bay-01-3t-neuro', '24H', 0.82, customNow);
   assert.equal(series.length, 24);
   assert.equal(series[series.length - 1].timestampIso, new Date(customNow).toISOString());
 });
+
+test('normalized contract adapters map CoilAssetRecord, TelemetryFrame, and FaultAlertRecord', () => {
+  const channels = buildCoilChannels('bay-01-3t-neuro');
+  assert.equal(channels.length, 3);
+  assert.deepEqual(
+    channels.map((c) => c.id),
+    ['bay-01-3t-neuro:ch-x', 'bay-01-3t-neuro:ch-y', 'bay-01-3t-neuro:ch-z']
+  );
+
+  const record: CoilAssetRecord = {
+    coilId: 'bay-01-3t-neuro',
+    name: '3T Neuro Head Coil',
+    scannerModel: 'MAGNETOM-3T-01',
+    coilAxisModel: 'AS822-XYZ',
+    fieldStrengthTesla: 3.0,
+    location: 'MRI Suite 1',
+    activeModelVersion: 'tcn-ae-v2.1',
+    status: 'early_degradation',
+    latestHealthIndex: 0.72,
+    latestResidual: 0.41,
+    ownerUid: 'system_seed',
+  };
+
+  const sampleFrame: TelemetryFrame = {
+    coilId: 'bay-01-3t-neuro',
+    timestampIso: '2027-01-01T00:00:00.000Z',
+    sampleRateHz: 20000,
+    windowSamples: 1024,
+    activeFaultMode: 'lorentz_fatigue',
+    activeAxis: 'Z',
+    faultIntensity: 0.35,
+    metrics: {
+      healthIndex: 0.72,
+      rawResidual: 0.44,
+      ewmaResidual: 0.41,
+      rmsX: 2.1,
+      rmsY: 1.9,
+      rmsZ: 2.8,
+      peakAccel: 6.4,
+      coolantDeltaC: 2.3,
+      fbgStrainMicro: 145,
+      acousticDb: 74.2,
+      severity: 'early_degradation',
+      latentDistance: 1.85,
+    },
+    thresholds: {
+      earlyDegradation: 0.35,
+      moderate: 0.58,
+      critical: 0.78,
+      ewmaLambda: 0.15,
+      windowSamples: 1024,
+    },
+    waveform: [
+      {
+        sampleIndex: 0,
+        timeMs: 0,
+        x: 1.1,
+        y: -0.4,
+        z: 2.2,
+        reconstructed: 0.9,
+        residual: 0.41,
+      },
+    ],
+    fftSpectrum: [{ freqHz: 1000, magnitudeDb: 4.5, baselineDb: -12 }],
+  };
+
+  const sev = toFaultSeverityState(record, sampleFrame);
+  assert.equal(sev.coilId, 'bay-01-3t-neuro');
+  assert.equal(sev.severity, 'early_degradation');
+  assert.equal(sev.currentScore, 0.41);
+  assert.equal(sev.stageThresholds.critical, 0.78);
+
+  const asset = toCoilAsset(record, sampleFrame);
+  assert.equal(asset.id, 'bay-01-3t-neuro');
+  assert.equal(asset.channels.length, 3);
+  assert.equal(asset.status.severity, 'early_degradation');
+
+  const msgs = frameToServerMessages(sampleFrame);
+  assert.equal(msgs.length, 5);
+  assert.equal(msgs[0].type, 'vibration');
+  assert.equal(msgs[3].type, 'anomalyScore');
+  assert.equal(msgs[4].type, 'severityUpdate');
+
+  const alertRecord: FaultAlertRecord = {
+    alertId: 'alt-001',
+    coilId: 'bay-01-3t-neuro',
+    axis: 'Z',
+    severity: 'moderate',
+    faultMode: 'lorentz_fatigue',
+    residualScore: 0.62,
+    healthIndex: 0.52,
+    message: 'Resonant peak shift detected',
+    acknowledged: false,
+    createdByUid: 'system_telemetry_engine',
+    createdAtIso: '2027-01-01T00:05:00.000Z',
+  };
+  const normalizedAlert = toAnomalyAlert(alertRecord);
+  assert.equal(normalizedAlert.id, 'alt-001');
+  assert.equal(normalizedAlert.acknowledged, false);
+});
+
+test('PlaceholderTcnAeScorer exposes isTrainedModel=false and scores windows deterministically', () => {
+  const scorer = new PlaceholderTcnAeScorer();
+  assert.equal(scorer.isTrainedModel, false);
+  const template = Array.from({ length: 64 }, (_, i) => Math.sin((2 * Math.PI * 5 * i) / 64));
+  const healthy = scorer.scoreWindow({
+    xSamples: template,
+    ySamples: template,
+    zSamples: template,
+    healthyTemplate: template,
+  });
+  const faulted = scorer.scoreWindow({
+    xSamples: template.map((v, i) => v + 2.5 * Math.cos(i * 0.9)),
+    ySamples: template,
+    zSamples: template,
+    healthyTemplate: template,
+  });
+  assert.equal(healthy.engine, 'analytical-tcn-proxy');
+  assert.ok(faulted.rawResidual > healthy.rawResidual);
+});
+

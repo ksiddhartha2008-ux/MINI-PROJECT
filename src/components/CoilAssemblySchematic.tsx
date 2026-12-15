@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageContext';
 import type { CoilAxis, SeverityStage } from '../shared/schemas';
 
 interface CoilAssemblySchematicProps {
@@ -31,6 +32,7 @@ export function CoilAssemblySchematic({
   fbgStrainMicro,
   coolantDeltaC,
 }: CoilAssemblySchematicProps) {
+  const { t } = useLanguage();
   const xColor = axisStroke('X', activeAxis, severity);
   const yColor = axisStroke('Y', activeAxis, severity);
   const zColor = axisStroke('Z', activeAxis, severity);
@@ -43,14 +45,14 @@ export function CoilAssemblySchematic({
       <div className="flex items-start justify-between gap-4 mb-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Gradient Coil Lorentz Axis Coupling
+            {t.schematic.title}
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {coilName} · B₀ = {fieldStrengthTesla.toFixed(1)} T · F = J × B₀
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-          Active: {activeAxis}
+          {t.schematic.activePrefix}: {activeAxis}
         </span>
       </div>
 
@@ -138,7 +140,7 @@ export function CoilAssemblySchematic({
             textAnchor="middle"
             className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono"
           >
-            Bore
+            {t.schematic.bore}
           </text>
           <text
             x="140"
@@ -157,7 +159,7 @@ export function CoilAssemblySchematic({
           {/* Right telemetry callout column */}
           <line x1="202" y1="54" x2="238" y2="54" stroke={xColor} strokeWidth="1" />
           <text x="244" y="51" className="fill-slate-500 dark:fill-slate-400 text-[10px]">
-            X-Axis Saddle
+            {t.schematic.xSaddle}
           </text>
           <text
             x="244"
@@ -169,7 +171,7 @@ export function CoilAssemblySchematic({
 
           <line x1="204" y1="105" x2="238" y2="105" stroke={yColor} strokeWidth="1" />
           <text x="244" y="102" className="fill-slate-500 dark:fill-slate-400 text-[10px]">
-            Y-Axis Saddle
+            {t.schematic.ySaddle}
           </text>
           <text
             x="244"
@@ -181,7 +183,7 @@ export function CoilAssemblySchematic({
 
           <line x1="202" y1="156" x2="238" y2="156" stroke={zColor} strokeWidth="1" />
           <text x="244" y="153" className="fill-slate-500 dark:fill-slate-400 text-[10px]">
-            Z-Axis Solenoid
+            {t.schematic.zSolenoid}
           </text>
           <text
             x="244"
@@ -195,13 +197,15 @@ export function CoilAssemblySchematic({
 
       <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
         <div>
-          <span className="text-slate-500 dark:text-slate-400 block">FBG Optical Strain</span>
+          <span className="text-slate-500 dark:text-slate-400 block">{t.schematic.fbgStrain}</span>
           <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
             {fbgStrainMicro.toFixed(1)} με
           </span>
         </div>
         <div className="text-right">
-          <span className="text-slate-500 dark:text-slate-400 block">Manifold Coolant ΔT</span>
+          <span className="text-slate-500 dark:text-slate-400 block">
+            {t.schematic.coolantDelta}
+          </span>
           <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
             +{coolantDeltaC.toFixed(2)} °C
           </span>

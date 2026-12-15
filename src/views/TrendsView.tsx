@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Camera, Download } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import type {
   CoilAssetRecord,
   LongitudinalSnapshotRecord,
@@ -40,6 +41,7 @@ export function TrendsView({
   userUid,
   userEmail,
 }: TrendsViewProps) {
+  const { t } = useLanguage();
   const [range, setRange] = useState<'24H' | '7D' | '30D' | '90D'>('7D');
   const [series, setSeries] = useState<LongitudinalPoint[]>(() =>
     buildHistoricalSeries(coil.coilId, '7D', coil.latestHealthIndex)
@@ -84,7 +86,7 @@ export function TrendsView({
     setErrorMsg(null);
     setStatusMsg(null);
     if (!canWrite || !userUid || !userEmail) {
-      setErrorMsg('Sign in with an Engineer or Admin account to persist snapshots.');
+      setErrorMsg(t.trends.signInSnapshotError);
       return;
     }
     const m = frame?.metrics;
@@ -101,7 +103,7 @@ export function TrendsView({
       });
       const updated = await fetchCoilSnapshots(coil.coilId);
       setSnapshots(updated);
-      setStatusMsg('Saved live diagnostic snapshot to Firestore.');
+      setStatusMsg(t.trends.snapshotSaved);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save snapshot.');
     } finally {
@@ -110,7 +112,14 @@ export function TrendsView({
   }
 
   function handleExportCsv() {
-    const header = ['timestamp', 'coil_id', 'health_index', 'ewma_residual', 'rms_accel_ms2', 'coolant_delta_c'];
+    const header = [
+      'timestamp',
+      'coil_id',
+      'health_index',
+      'ewma_residual',
+      'rms_accel_ms2',
+      'coolant_delta_c',
+    ];
     const rows = series.map((pt) =>
       [
         escapeCsvCell(pt.timestampIso),
@@ -136,11 +145,9 @@ export function TrendsView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-            Longitudinal Degradation Analysis · {coil.name}
+            {t.trends.titlePrefix} · {coil.name}
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Run-to-failure Health Index progression, RMS vibration drift, and saved engineering snapshots
-          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{t.trends.subtitle}</p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -168,7 +175,7 @@ export function TrendsView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Camera className="w-3.5 h-3.5" />
-            <span>{saving ? 'Saving…' : 'Save Snapshot'}</span>
+            <span>{saving ? t.trends.saving : t.trends.saveSnapshot}</span>
           </button>
 
           <button
@@ -177,7 +184,7 @@ export function TrendsView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <span>{t.trends.exportCsv}</span>
           </button>
         </div>
       </div>
@@ -188,20 +195,20 @@ export function TrendsView({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
-            Health Index Curve ({range})
+            {t.trends.healthCurveTitle} ({range})
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-            Normalized coil health index (1.00 = nominal healthy manifold)
+            {t.trends.healthCurveSubtitle}
           </p>
           <HealthTrajectoryChart data={series} isDark={isDark} />
         </div>
 
         <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
-            EWMA Residual vs. RMS Acceleration ({range})
+            {t.trends.residualCompareTitle} ({range})
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 font-mono tabular-nums">
-            Bounds: Early {thresholds.earlyDegradation.toFixed(2)} · Mod {thresholds.moderate.toFixed(2)} · Crit{' '}
+            {thresholds.earlyDegradation.toFixed(2)} / {thresholds.moderate.toFixed(2)} /{' '}
             {thresholds.critical.toFixed(2)}
           </p>
           <ResidualComparisonChart
@@ -216,25 +223,23 @@ export function TrendsView({
 
       <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
-          Persisted Firestore Diagnostic Snapshots
+          {t.trends.snapshotsTitle}
         </h3>
         {snapshots.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
-            {userUid
-              ? 'No manual snapshots captured yet for this coil. Click "Save Snapshot" to store the current live reading.'
-              : 'Sign in with Google to view and persist historical diagnostic snapshots for this scanner.'}
+            {userUid ? t.trends.emptySignedIn : t.trends.emptySignedOut}
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="py-2 pr-4 font-medium">Recorded At</th>
-                  <th className="py-2 pr-4 font-medium text-right">Health Index</th>
-                  <th className="py-2 pr-4 font-medium text-right">Residual</th>
-                  <th className="py-2 pr-4 font-medium text-right">RMS X / Y / Z</th>
-                  <th className="py-2 pr-4 font-medium text-right">FBG Strain</th>
-                  <th className="py-2 font-medium text-right">Coolant ΔT</th>
+                  <th className="py-2 pr-4 font-medium">{t.trends.colRecordedAt}</th>
+                  <th className="py-2 pr-4 font-medium text-right">{t.trends.colHealthIndex}</th>
+                  <th className="py-2 pr-4 font-medium text-right">{t.trends.colResidual}</th>
+                  <th className="py-2 pr-4 font-medium text-right">{t.trends.colRms}</th>
+                  <th className="py-2 pr-4 font-medium text-right">{t.trends.colFbg}</th>
+                  <th className="py-2 font-medium text-right">{t.trends.colCoolant}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums">
@@ -250,7 +255,8 @@ export function TrendsView({
                       {snap.reconstructionError.toFixed(3)}
                     </td>
                     <td className="py-2 pr-4 text-right text-slate-700 dark:text-slate-300">
-                      {snap.rmsAccelX.toFixed(2)} / {snap.rmsAccelY.toFixed(2)} / {snap.rmsAccelZ.toFixed(2)}
+                      {snap.rmsAccelX.toFixed(2)} / {snap.rmsAccelY.toFixed(2)} /{' '}
+                      {snap.rmsAccelZ.toFixed(2)}
                     </td>
                     <td className="py-2 pr-4 text-right text-slate-700 dark:text-slate-300">
                       {snap.fbgStrainMicro.toFixed(1)} με

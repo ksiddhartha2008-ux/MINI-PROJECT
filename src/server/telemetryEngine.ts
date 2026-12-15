@@ -1,4 +1,12 @@
-import { SEED_COILS, SEED_THRESHOLDS } from '../data/seedFleet';
+import { SEED_ALERTS, SEED_COILS, SEED_THRESHOLDS } from '../data/seedFleet';
+import {
+  buildCoilChannels,
+  buildVibrationReadingsFromFrame,
+  toAnomalyAlert,
+  toAnomalyScorePoint,
+  toCoilAsset,
+  toFaultSeverityState,
+} from '../shared/contracts';
 import {
   analyzeCustomSignalWindow,
   classifySeverity,
@@ -10,19 +18,27 @@ import {
 } from '../shared/dsp';
 import type {
   AlertFaultMode,
+  AnomalyAlert,
+  AnomalyScorePoint,
+  CoilAsset,
   CoilAssetRecord,
   CoilAxis,
+  FaultAlertRecord,
   FaultInjectionInput,
   FaultMode,
+  FaultSeverityState,
+  SensorChannel,
   SeverityStage,
   TelemetryFrame,
   ThresholdConfigRecord,
   ThresholdInput,
+  VibrationReading,
 } from '../shared/schemas';
 import { serverTcnAeAdapter } from './onnxAdapter';
 
 export const ALERT_HYSTERESIS_FRAMES = 3;
 export const ALERT_COOLDOWN_MS = 15 * 60 * 1000;
+const MAX_RING_HISTORY = 120;
 
 export interface TriggeredFaultAlert {
   coilId: string;
@@ -51,10 +67,13 @@ interface InternalCoilState {
     windowSamples: 512 | 1024 | 2048;
   };
   latestFrame: TelemetryFrame | null;
+  scoreHistory: AnomalyScorePoint[];
+  vibrationHistory: VibrationReading[];
 }
 
 export class CoilTelemetryEngine {
   private coils = new Map<string, InternalCoilState>();
+  private alerts: FaultAlertRecord[] = SEED_ALERTS.map((a) => ({ ...a }));
   private alertListener: ((alert: TriggeredFaultAlert) => void) | null = null;
 
   constructor(emitInitialAlerts = false) {
@@ -97,6 +116,8 @@ export class CoilTelemetryEngine {
           windowSamples: thresh.windowSamples,
         },
         latestFrame: null,
+        scoreHistory: [],
+        vibrationHistory: [],
       };
       this.coils.set(seed.coilId, state);
       this.computeNextFrame(seed.coilId, nowMs, emitInitialAlerts);
@@ -144,6 +165,8 @@ export class CoilTelemetryEngine {
             windowSamples: fallbackThresh.windowSamples,
           },
           latestFrame: null,
+          scoreHistory: [],
+          vibrationHistory: [],
         });
         this.computeNextFrame(coil.coilId, Date.now(), false);
       }
@@ -170,6 +193,64 @@ export class CoilTelemetryEngine {
       latestHealthIndex: c.latestFrame?.metrics.healthIndex ?? c.asset.latestHealthIndex,
       latestResidual: c.latestFrame?.metrics.ewmaResidual ?? c.asset.latestResidual,
     }));
+  }
+
+  public listNormalizedCoils(): CoilAsset[] {
+    return Array.from(this.coils.values()).map((c) =>
+      toCoilAsset(c.asset, c.latestFrame, {
+        earlyDegradation: c.thresholds.earlyDegradation,
+        moderate: c.thresholds.moderate,
+        critical: c.thresholds.critical,
+      })
+    );
+  }
+
+  public getChannels(coilId: string): SensorChannel[] | null {
+    if (!this.coils.has(coilId)) return null;
+    return buildCoilChannels(coilId);
+  }
+
+  public getSeverityState(coilId: string): FaultSeverityState | null {
+    const state = this.coils.get(coilId);
+    if (!state) return null;
+    return toFaultSeverityState(state.asset, state.latestFrame, {
+      earlyDegradation: state.thresholds.earlyDegradation,
+      moderate: state.thresholds.moderate,
+      critical: state.thresholds.critical,
+    });
+  }
+
+  public getRecentAnomalyScores(coilId: string): AnomalyScorePoint[] {
+    return this.coils.get(coilId)?.scoreHistory ?? [];
+  }
+
+  public getRecentVibrationReadings(coilId: string): VibrationReading[] {
+    return this.coils.get(coilId)?.vibrationHistory ?? [];
+  }
+
+  public listAlerts(coilId?: string): AnomalyAlert[] {
+    const filtered = coilId ? this.alerts.filter((a) => a.coilId === coilId) : this.alerts;
+    return filtered.map(toAnomalyAlert);
+  }
+
+  public listAlertRecords(coilId?: string): FaultAlertRecord[] {
+    return coilId ? this.alerts.filter((a) => a.coilId === coilId) : [...this.alerts];
+  }
+
+  public acknowledgeAlertInMemory(alertId: string, note: string, actorUid: string): boolean {
+    const target = this.alerts.find((a) => a.alertId === alertId);
+    if (!target) return false;
+    target.acknowledged = true;
+    target.acknowledgedNote = note;
+    target.acknowledgedByUid = actorUid;
+    return true;
+  }
+
+  public getScorerMetadata(): { engine: string; isTrainedModel: boolean } {
+    return {
+      engine: serverTcnAeAdapter.isTrainedModel ? 'onnxruntime-tcn-ae' : 'analytical-tcn-proxy',
+      isTrainedModel: serverTcnAeAdapter.isTrainedModel,
+    };
   }
 
   public hasCoil(coilId: string): boolean {
@@ -276,11 +357,36 @@ export class CoilTelemetryEngine {
     };
 
     state.latestFrame = frame;
+    state.scoreHistory.push(toAnomalyScorePoint(frame));
+    if (state.scoreHistory.length > MAX_RING_HISTORY) {
+      state.scoreHistory.shift();
+    }
+    state.vibrationHistory.push(...buildVibrationReadingsFromFrame(frame));
+    if (state.vibrationHistory.length > MAX_RING_HISTORY * 3) {
+      state.vibrationHistory.splice(0, state.vibrationHistory.length - MAX_RING_HISTORY * 3);
+    }
 
     if (emitAlerts) {
       const triggered = this.evaluateAlertHysteresis(state, frame, nowMs);
-      if (triggered && this.alertListener) {
-        this.alertListener(triggered);
+      if (triggered) {
+        const record: FaultAlertRecord = {
+          alertId: `alt-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+          coilId: triggered.coilId,
+          axis: triggered.axis,
+          severity: triggered.severity,
+          faultMode: triggered.faultMode,
+          residualScore: triggered.residualScore,
+          healthIndex: triggered.healthIndex,
+          message: triggered.message,
+          acknowledged: false,
+          createdByUid: 'system_telemetry_engine',
+          createdAtIso: new Date(nowMs).toISOString(),
+        };
+        this.alerts.unshift(record);
+        if (this.alerts.length > 100) this.alerts.pop();
+        if (this.alertListener) {
+          this.alertListener(triggered);
+        }
       }
     }
 
@@ -354,7 +460,7 @@ export class CoilTelemetryEngine {
         const t = i / 20000;
         return 1.85 * Math.sin(2 * Math.PI * 600 * t) + 0.72 * Math.sin(2 * Math.PI * 1200 * t);
       });
-      const adapterOut = await serverTcnAeAdapter.evaluateWindow({
+      const adapterOut = await serverTcnAeAdapter.scoreWindow({
         xSamples: padded,
         ySamples: padded,
         zSamples: padded,

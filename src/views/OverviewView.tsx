@@ -1,4 +1,5 @@
-import { ArrowRight, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Info, ShieldAlert } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import type {
   CoilAssetRecord,
   FaultAlertRecord,
@@ -27,6 +28,7 @@ export function OverviewView({
   isDark,
   onNavigate,
 }: OverviewViewProps) {
+  const { t } = useLanguage();
   const metrics = frame?.metrics;
   const healthIndex = metrics?.healthIndex ?? coil.latestHealthIndex;
   const ewmaResidual = metrics?.ewmaResidual ?? coil.latestResidual;
@@ -40,6 +42,7 @@ export function OverviewView({
 
   const coilAlerts = alerts.filter((a) => a.coilId === coil.coilId);
   const openAlerts = coilAlerts.filter((a) => !a.acknowledged);
+  const guidanceText = t.guidance[severity] ?? t.guidance.healthy;
 
   return (
     <div className="space-y-6">
@@ -53,7 +56,7 @@ export function OverviewView({
             <SeverityIndicator severity={severity} />
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {coil.scannerModel} · {coil.coilAxisModel} · {coil.location} · Model{' '}
+            {coil.scannerModel} · {coil.coilAxisModel} · {coil.location} · {t.overview.modelLabel}{' '}
             <span className="font-mono">{coil.activeModelVersion}</span>
           </p>
         </div>
@@ -63,16 +66,27 @@ export function OverviewView({
           onClick={() => onNavigate('live')}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
-          <span>Inspect Live Waveforms</span>
+          <span>{t.overview.inspectLive}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
+      </div>
+
+      {/* Plain-Language Clinical Guidance Strip */}
+      <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg px-4 py-3 flex items-start gap-3 text-xs">
+        <Info className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+        <div className="space-y-0.5">
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
+            {t.guidance.title}
+          </span>
+          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{guidanceText}</p>
+        </div>
       </div>
 
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Health Index (EWMA)
+            {t.overview.healthIndexTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -81,13 +95,14 @@ export function OverviewView({
             <span className="text-xs font-mono text-slate-400">/ 1.000</span>
           </div>
           <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Active mode: {formatFaultModeLabel(frame?.activeFaultMode ?? 'healthy')}
+            {t.overview.activeMode}:{' '}
+            {formatFaultModeLabel(frame?.activeFaultMode ?? 'healthy', t.faultModes)}
           </div>
         </div>
 
         <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            TCN-AE Reconstruction Residual
+            {t.overview.residualTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -96,14 +111,14 @@ export function OverviewView({
             <span className="text-xs font-mono text-slate-400">MSE</span>
           </div>
           <div className="mt-1.5 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            Stage 1 ≥ {(frame?.thresholds.earlyDegradation ?? 0.35).toFixed(2)} · Crit ≥{' '}
-            {(frame?.thresholds.critical ?? 0.78).toFixed(2)}
+            {t.overview.stageBoundsPrefix} {(frame?.thresholds.earlyDegradation ?? 0.35).toFixed(2)} ·{' '}
+            {t.overview.critPrefix} {(frame?.thresholds.critical ?? 0.78).toFixed(2)}
           </div>
         </div>
 
         <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Peak Tri-Axial Acceleration
+            {t.overview.peakAccelTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -112,13 +127,13 @@ export function OverviewView({
             <span className="text-xs font-mono text-slate-400">m/s²</span>
           </div>
           <div className="mt-1.5 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            Acoustic: {(metrics?.acousticDb ?? 67.4).toFixed(1)} dB · 20 kHz
+            {t.overview.acousticLabel}: {(metrics?.acousticDb ?? 67.4).toFixed(1)} dB · 20 kHz
           </div>
         </div>
 
         <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Coolant ΔT & Open Alerts
+            {t.overview.coolantAlertsTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -127,7 +142,10 @@ export function OverviewView({
             <span className="text-xs font-mono text-slate-400">°C</span>
           </div>
           <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-            {openAlerts.length} unacknowledged alert{openAlerts.length === 1 ? '' : 's'}
+            {openAlerts.length}{' '}
+            {openAlerts.length === 1
+              ? t.overview.unacknowledgedSingular
+              : t.overview.unacknowledgedPlural}
           </div>
         </div>
       </div>
@@ -138,10 +156,10 @@ export function OverviewView({
           <div className="flex items-center justify-between gap-4 mb-4">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                24-Hour Health Index Trajectory
+                {t.overview.trajectoryTitle}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                EWMA-smoothed coil integrity index against Stage 1 and Critical EVT limits
+                {t.overview.trajectorySubtitle}
               </p>
             </div>
             <button
@@ -149,7 +167,7 @@ export function OverviewView({
               onClick={() => onNavigate('trends')}
               className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
             >
-              Full history
+              {t.overview.fullHistory}
             </button>
           </div>
           <HealthTrajectoryChart data={history} isDark={isDark} />
@@ -176,7 +194,7 @@ export function OverviewView({
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-500" />
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Recent Degradation Events ({coilAlerts.length})
+              {t.overview.recentEventsTitle} ({coilAlerts.length})
             </h3>
           </div>
           <button
@@ -184,25 +202,25 @@ export function OverviewView({
             onClick={() => onNavigate('alerts')}
             className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
           >
-            Open Alert Center
+            {t.overview.openAlertCenter}
           </button>
         </div>
 
         {coilAlerts.length === 0 ? (
           <div className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-            No degradation alerts recorded for {coil.name}. Coil operating within nominal Lorentz manifold.
+            {t.overview.noAlertsMessage}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="py-2 pr-4 font-medium">Severity</th>
-                  <th className="py-2 pr-4 font-medium">Fault Signature</th>
-                  <th className="py-2 pr-4 font-medium">Axis</th>
-                  <th className="py-2 pr-4 font-medium text-right">Residual</th>
-                  <th className="py-2 pr-4 font-medium">Summary</th>
-                  <th className="py-2 font-medium text-right">Status</th>
+                  <th className="py-2 pr-4 font-medium">{t.overview.colSeverity}</th>
+                  <th className="py-2 pr-4 font-medium">{t.overview.colFault}</th>
+                  <th className="py-2 pr-4 font-medium">{t.overview.colAxis}</th>
+                  <th className="py-2 pr-4 font-medium text-right">{t.overview.colResidual}</th>
+                  <th className="py-2 pr-4 font-medium">{t.overview.colSummary}</th>
+                  <th className="py-2 font-medium text-right">{t.overview.colStatus}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -215,7 +233,7 @@ export function OverviewView({
                       <SeverityIndicator severity={alert.severity} />
                     </td>
                     <td className="py-2.5 pr-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {formatFaultModeLabel(alert.faultMode)}
+                      {formatFaultModeLabel(alert.faultMode, t.faultModes)}
                     </td>
                     <td className="py-2.5 pr-4 font-mono text-slate-600 dark:text-slate-300">
                       {alert.axis}
@@ -227,7 +245,7 @@ export function OverviewView({
                       {alert.message}
                     </td>
                     <td className="py-2.5 text-right font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {alert.acknowledged ? 'Acknowledged' : 'Open'}
+                      {alert.acknowledged ? t.overview.statusAck : t.overview.statusOpen}
                     </td>
                   </tr>
                 ))}

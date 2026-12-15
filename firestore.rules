@@ -275,7 +275,7 @@ service cloud.firestore {
 
     match /coilAssets/{coilId} {
       allow get: if isValidCoilId(coilId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.coilId is string;
+      allow list: if isVerifiedUser();
 
       allow create: if isValidCoilId(coilId)
         && isEngineerOrAdmin()
@@ -301,7 +301,7 @@ service cloud.firestore {
 
     match /thresholdConfigs/{coilId} {
       allow get: if isValidCoilId(coilId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.coilId is string;
+      allow list: if isVerifiedUser();
 
       allow create: if isValidCoilId(coilId)
         && isEngineerOrAdmin()
@@ -328,7 +328,7 @@ service cloud.firestore {
 
     match /faultAlerts/{alertId} {
       allow get: if isValidId(alertId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.coilId is string;
+      allow list: if isVerifiedUser();
 
       allow create: if isValidId(alertId)
         && isEngineerOrAdmin()
@@ -366,7 +366,7 @@ service cloud.firestore {
 
     match /longitudinalSnapshots/{snapshotId} {
       allow get: if isValidId(snapshotId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.coilId is string;
+      allow list: if isVerifiedUser();
 
       allow create: if isValidId(snapshotId)
         && isEngineerOrAdmin()
@@ -381,7 +381,7 @@ service cloud.firestore {
 
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isEngineerOrAdmin();
-      allow list: if isEngineerOrAdmin() && resource.data.actorUid is string;
+      allow list: if isEngineerOrAdmin();
 
       // Immutable server-written audit trail: clients cannot forge or omit audit entries
       allow create: if false;

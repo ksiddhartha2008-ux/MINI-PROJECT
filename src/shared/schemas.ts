@@ -236,3 +236,67 @@ export interface TelemetryFrame {
     windowSamples: 512 | 1024 | 2048;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Normalized Telemetry & WebSocket Spec Contracts
+// ---------------------------------------------------------------------------
+export type FaultSeverity = SeverityStage;
+
+export interface SensorChannel {
+  id: string;
+  label: string;
+  unit: string;
+}
+
+export interface VibrationReading {
+  timestamp: string;
+  channelId: string;
+  amplitude: number;
+}
+
+export interface AnomalyScorePoint {
+  timestamp: string;
+  score: number;
+  threshold: number;
+}
+
+export interface FaultSeverityState {
+  coilId: string;
+  severity: FaultSeverity;
+  currentScore: number;
+  stageThresholds: {
+    early: number;
+    moderate: number;
+    critical: number;
+  };
+  updatedAt: string;
+}
+
+export interface CoilAsset {
+  id: string;
+  name: string;
+  location: string;
+  channels: SensorChannel[];
+  status: FaultSeverityState;
+}
+
+export interface AnomalyAlert {
+  id: string;
+  coilId: string;
+  severity: FaultSeverity;
+  message: string;
+  timestamp: string;
+  acknowledged: boolean;
+}
+
+export type ServerMessage =
+  | { type: 'vibration'; payload: VibrationReading }
+  | { type: 'anomalyScore'; payload: AnomalyScorePoint }
+  | { type: 'severityUpdate'; payload: FaultSeverityState }
+  | { type: 'alert'; payload: AnomalyAlert };
+
+export type ClientMessage = {
+  type: 'subscribe';
+  coilId: string;
+};
+

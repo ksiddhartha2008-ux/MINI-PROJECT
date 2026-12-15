@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Search } from 'lucide-react';
+import { CheckCircle2, Download, Search } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   AcknowledgeAlertSchema,
   type CoilAssetRecord,
@@ -19,6 +20,12 @@ interface AlertsViewProps {
 
 type AlertFilter = 'all' | 'open' | 'critical' | 'moderate' | 'early_degradation' | 'acknowledged';
 
+function escapeCsvCell(val: string | number | boolean): string {
+  const str = String(val);
+  const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export function AlertsView({
   alerts,
   coils,
@@ -26,6 +33,7 @@ export function AlertsView({
   userUid,
   userEmail,
 }: AlertsViewProps) {
+  const { t } = useLanguage();
   const [filter, setFilter] = useState<AlertFilter>('all');
   const [search, setSearch] = useState('');
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
@@ -55,15 +63,52 @@ export function AlertsView({
       return (
         a.coilId.toLowerCase().includes(q) ||
         a.message.toLowerCase().includes(q) ||
-        formatFaultModeLabel(a.faultMode).toLowerCase().includes(q)
+        formatFaultModeLabel(a.faultMode, t.faultModes).toLowerCase().includes(q)
       );
     });
-  }, [alerts, filter, search]);
+  }, [alerts, filter, search, t.faultModes]);
+
+  function handleExportAlertsCsv() {
+    const header = [
+      'alert_id',
+      'coil_id',
+      'severity',
+      'fault_mode',
+      'axis',
+      'residual_score',
+      'health_index',
+      'acknowledged',
+      'timestamp',
+      'message',
+    ];
+    const rows = filtered.map((a) =>
+      [
+        escapeCsvCell(a.alertId),
+        escapeCsvCell(a.coilId),
+        escapeCsvCell(a.severity),
+        escapeCsvCell(a.faultMode),
+        escapeCsvCell(a.axis),
+        escapeCsvCell(a.residualScore),
+        escapeCsvCell(a.healthIndex),
+        escapeCsvCell(a.acknowledged),
+        escapeCsvCell(a.createdAtIso ?? ''),
+        escapeCsvCell(a.message),
+      ].join(',')
+    );
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `coilguard-alerts-${filter}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   async function handleSubmitAcknowledge(alert: FaultAlertRecord) {
     setErrorMsg(null);
     if (!canAcknowledge || !userUid || !userEmail) {
-      setErrorMsg('Sign in with an Engineer or Admin account to acknowledge alerts.');
+      setErrorMsg(t.alerts.signInAckError);
       return;
     }
 
@@ -90,39 +135,53 @@ export function AlertsView({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-            Alert Triage Center
+            {t.alerts.title}
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Clinical engineering review and auditable acknowledgement of gradient coil anomalies
-          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{t.alerts.subtitle}</p>
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <label htmlFor="alert-search-input" className="sr-only">
-            Filter alerts
-          </label>
-          <input
-            id="alert-search-input"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search scanner, fault mode, or notes…"
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-          />
+        <div className="flex items-center gap-2.5 flex-wrap w-full md:w-auto">
+          <div className="relative flex-1 md:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <label htmlFor="alert-search-input" className="sr-only">
+              {t.alerts.filterLabel}
+            </label>
+            <input
+              id="alert-search-input"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.alerts.searchPlaceholder}
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleExportAlertsCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{t.alerts.exportCsv}</span>
+          </button>
         </div>
       </div>
+
+      {!canAcknowledge && (
+        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+          {t.alerts.viewerNotice}
+        </div>
+      )}
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md w-fit max-w-full overflow-x-auto">
         {(
           [
-            ['all', 'All'],
-            ['open', 'Unacknowledged'],
-            ['critical', 'Critical'],
-            ['moderate', 'Moderate'],
-            ['early_degradation', 'Early'],
-            ['acknowledged', 'Resolved'],
+            ['all', t.alerts.filters.all],
+            ['open', t.alerts.filters.open],
+            ['critical', t.alerts.filters.critical],
+            ['moderate', t.alerts.filters.moderate],
+            ['early_degradation', t.alerts.filters.early_degradation],
+            ['acknowledged', t.alerts.filters.acknowledged],
           ] as const
         ).map(([val, label]) => (
           <button
@@ -145,7 +204,7 @@ export function AlertsView({
       <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            No alerts match the selected filter criteria.
+            {t.alerts.emptyFiltered}
           </div>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -163,17 +222,18 @@ export function AlertsView({
                         </span>
                         <span className="text-slate-300 dark:text-slate-700">·</span>
                         <span className="text-slate-600 dark:text-slate-300">
-                          {formatFaultModeLabel(alert.faultMode)} ({alert.axis}-Axis)
+                          {formatFaultModeLabel(alert.faultMode, t.faultModes)} ({alert.axis})
                         </span>
                         <span className="text-slate-300 dark:text-slate-700">·</span>
                         <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                          Residual {alert.residualScore.toFixed(3)} · HI {alert.healthIndex.toFixed(3)}
+                          {t.alerts.residualLabel} {alert.residualScore.toFixed(3)} ·{' '}
+                          {t.alerts.hiLabel} {alert.healthIndex.toFixed(3)}
                         </span>
                       </div>
                       <p className="text-sm text-slate-700 dark:text-slate-300">{alert.message}</p>
                       {alert.acknowledged && alert.acknowledgedNote && (
                         <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                          Resolution note: {alert.acknowledgedNote}
+                          {t.alerts.resolutionNote}: {alert.acknowledgedNote}
                         </p>
                       )}
                     </div>
@@ -185,7 +245,7 @@ export function AlertsView({
                       {alert.acknowledged ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Acknowledged
+                          {t.alerts.acknowledged}
                         </span>
                       ) : (
                         <button
@@ -197,7 +257,7 @@ export function AlertsView({
                           }}
                           className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                         >
-                          {isEditing ? 'Cancel' : 'Acknowledge'}
+                          {isEditing ? t.alerts.cancelBtn : t.alerts.acknowledgeBtn}
                         </button>
                       )}
                     </div>
@@ -206,14 +266,14 @@ export function AlertsView({
                   {isEditing && (
                     <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2.5">
                       <label htmlFor={`ack-note-${alert.alertId}`} className="sr-only">
-                        Engineering inspection note
+                        {t.alerts.noteAriaLabel}
                       </label>
                       <input
                         id={`ack-note-${alert.alertId}`}
                         type="text"
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
-                        placeholder="Enter engineering inspection note or corrective action taken…"
+                        placeholder={t.alerts.notePlaceholder}
                         className="flex-1 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
                       />
                       <button
@@ -222,7 +282,7 @@ export function AlertsView({
                         onClick={() => handleSubmitAcknowledge(alert)}
                         className="px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
                       >
-                        {submitting ? 'Saving…' : 'Confirm Acknowledge'}
+                        {submitting ? t.alerts.saving : t.alerts.confirmAck}
                       </button>
                     </div>
                   )}

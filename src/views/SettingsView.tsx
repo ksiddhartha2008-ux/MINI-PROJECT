@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Save, ShieldCheck, Users } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Save, Search, ShieldCheck, Users } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   ThresholdInputSchema,
   type AuditLogRecord,
@@ -33,6 +34,7 @@ export function SettingsView({
   userEmail,
   onThresholdsApplied,
 }: SettingsViewProps) {
+  const { t } = useLanguage();
   const [early, setEarly] = useState(String(thresholds.earlyDegradation));
   const [moderate, setModerate] = useState(String(thresholds.moderate));
   const [critical, setCritical] = useState(String(thresholds.critical));
@@ -46,6 +48,7 @@ export function SettingsView({
 
   const [users, setUsers] = useState<AppUserProfile[]>([]);
   const [roleMsg, setRoleMsg] = useState<string | null>(null);
+  const [auditSearch, setAuditSearch] = useState('');
 
   const canCalibrate = userRole === 'engineer' || userRole === 'admin';
   const isAdmin = userRole === 'admin';
@@ -70,6 +73,18 @@ export function SettingsView({
       .catch(() => setUsers([]));
   }, [isAdmin]);
 
+  const filteredLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    if (!q) return auditLogs;
+    return auditLogs.filter(
+      (log) =>
+        log.actorEmail.toLowerCase().includes(q) ||
+        log.action.toLowerCase().includes(q) ||
+        log.targetId.toLowerCase().includes(q) ||
+        log.summary.toLowerCase().includes(q)
+    );
+  }, [auditLogs, auditSearch]);
+
   async function handleSaveThresholds(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -90,7 +105,7 @@ export function SettingsView({
     }
 
     if (!canCalibrate || !userUid || !userEmail) {
-      setFormError('Sign in with an Engineer or Admin account to save threshold changes.');
+      setFormError(t.settings.signInCalibrateError);
       return;
     }
 
@@ -98,7 +113,7 @@ export function SettingsView({
     try {
       const updatedFrame = await syncThresholdsOnServer(parsed.data);
       onThresholdsApplied(updatedFrame);
-      setFormSuccess('Calibrated thresholds persisted to Firestore and synced to live DSP engine.');
+      setFormSuccess(t.settings.savedSuccess);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to update threshold calibration.');
     } finally {
@@ -109,7 +124,7 @@ export function SettingsView({
   async function handleRoleChange(targetUid: string, newRole: UserRole) {
     if (!isAdmin || !userUid || !userEmail) return;
     if (targetUid === userUid) {
-      setRoleMsg('Administrators cannot modify or demote their own role.');
+      setRoleMsg(t.settings.selfDemoteError);
       return;
     }
     setRoleMsg(null);
@@ -118,7 +133,7 @@ export function SettingsView({
       setUsers((prev) =>
         prev.map((u) => (u.uid === targetUid ? { ...u, role: newRole } : u))
       );
-      setRoleMsg(`Stamped custom claim & updated role to ${newRole}.`);
+      setRoleMsg(t.settings.roleUpdatedMsg);
     } catch (err) {
       setRoleMsg(err instanceof Error ? err.message : 'Role update failed.');
     }
@@ -128,11 +143,9 @@ export function SettingsView({
     <div className="space-y-6">
       <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
         <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-          Calibration Thresholds & Audit Governance
+          {t.settings.title}
         </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Configure TCN-AE progressive severity bounds, manage RBAC permissions, and review immutable audit logs
-        </p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{t.settings.subtitle}</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
@@ -145,7 +158,7 @@ export function SettingsView({
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-cyan-500" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Severity Thresholds · {coil.name}
+                {t.settings.thresholdsTitle} · {coil.name}
               </h3>
             </div>
             <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
@@ -159,7 +172,7 @@ export function SettingsView({
                 htmlFor="thresh-early"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                Stage 1 Early (95th)
+                {t.settings.earlyLabel}
               </label>
               <input
                 id="thresh-early"
@@ -176,7 +189,7 @@ export function SettingsView({
                 htmlFor="thresh-moderate"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                Stage 2 Moderate (99th)
+                {t.settings.moderateLabel}
               </label>
               <input
                 id="thresh-moderate"
@@ -193,7 +206,7 @@ export function SettingsView({
                 htmlFor="thresh-critical"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                Stage 3 Critical (EVT)
+                {t.settings.criticalLabel}
               </label>
               <input
                 id="thresh-critical"
@@ -212,7 +225,7 @@ export function SettingsView({
                 htmlFor="thresh-lambda"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                EWMA Smoothing λ (0.05 – 0.50)
+                {t.settings.lambdaLabel}
               </label>
               <input
                 id="thresh-lambda"
@@ -229,7 +242,7 @@ export function SettingsView({
                 htmlFor="thresh-window"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                TCN-AE Window Size
+                {t.settings.windowLabel}
               </label>
               <select
                 id="thresh-window"
@@ -255,7 +268,7 @@ export function SettingsView({
             className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{saving ? 'Saving…' : 'Save & Sync Thresholds'}</span>
+            <span>{saving ? t.settings.saving : t.settings.saveThresholds}</span>
           </button>
         </form>
 
@@ -265,26 +278,23 @@ export function SettingsView({
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-cyan-500" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Role-Based Access Control (RBAC)
+                {t.settings.rbacTitle}
               </h3>
             </div>
             <span className="text-xs text-slate-500 dark:text-slate-400 capitalize">
-              Your role: {userRole}
+              {t.settings.yourRolePrefix}:{' '}
+              {userRole === 'guest' ? 'guest' : t.settings.roles[userRole]}
             </span>
           </div>
 
           {!isAdmin ? (
             <div className="text-xs text-slate-500 dark:text-slate-400 space-y-2 py-2">
-              <p>
-                Team role assignment is restricted to verified <strong className="text-slate-700 dark:text-slate-200">Admin</strong> accounts.
-              </p>
-              <p>
-                Viewers may inspect telemetry; Engineers may acknowledge alerts, inject fault scenarios, and calibrate coil thresholds; Admins govern operator permissions.
-              </p>
+              <p>{t.settings.rbacRestrictedInfo}</p>
+              <p>{t.settings.rbacMatrixInfo}</p>
             </div>
           ) : users.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              No registered user profiles loaded yet.
+              {t.settings.noUsersLoaded}
             </p>
           ) : (
             <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -309,13 +319,13 @@ export function SettingsView({
                     id={`role-select-${u.uid}`}
                     value={u.role}
                     disabled={u.uid === userUid}
-                    title={u.uid === userUid ? 'Cannot modify your own Admin role' : undefined}
+                    title={u.uid === userUid ? t.settings.selfRoleDisabledTitle : undefined}
                     onChange={(e) => handleRoleChange(u.uid, e.target.value as UserRole)}
                     className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <option value="viewer">Viewer</option>
-                    <option value="engineer">Engineer</option>
-                    <option value="admin">Admin</option>
+                    <option value="viewer">{t.settings.roles.viewer}</option>
+                    <option value="engineer">{t.settings.roles.engineer}</option>
+                    <option value="admin">{t.settings.roles.admin}</option>
                   </select>
                 </div>
               ))}
@@ -326,41 +336,63 @@ export function SettingsView({
 
       {/* Immutable Engineering Audit Log */}
       <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
-          Engineering & Security Audit Trail
-        </h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                <th className="py-2 pr-4 font-medium">Timestamp</th>
-                <th className="py-2 pr-4 font-medium">Actor</th>
-                <th className="py-2 pr-4 font-medium">Action</th>
-                <th className="py-2 pr-4 font-medium">Target</th>
-                <th className="py-2 font-medium">Summary</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {auditLogs.map((log) => (
-                <tr key={log.logId}>
-                  <td className="py-2 pr-4 font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    {(log.createdAtIso || '').replace('T', ' ').slice(0, 19)}
-                  </td>
-                  <td className="py-2 pr-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {log.actorEmail}
-                  </td>
-                  <td className="py-2 pr-4 font-mono text-cyan-600 dark:text-cyan-400 whitespace-nowrap">
-                    {log.action}
-                  </td>
-                  <td className="py-2 pr-4 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    {log.targetId}
-                  </td>
-                  <td className="py-2 text-slate-700 dark:text-slate-300">{log.summary}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            {t.settings.auditTitle}
+          </h3>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <label htmlFor="audit-search-input" className="sr-only">
+              {t.settings.auditSearchPlaceholder}
+            </label>
+            <input
+              id="audit-search-input"
+              type="search"
+              value={auditSearch}
+              onChange={(e) => setAuditSearch(e.target.value)}
+              placeholder={t.settings.auditSearchPlaceholder}
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+            />
+          </div>
         </div>
+        {filteredLogs.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
+            {t.settings.noAuditLogs}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                  <th className="py-2 pr-4 font-medium">{t.settings.colTime}</th>
+                  <th className="py-2 pr-4 font-medium">{t.settings.colActor}</th>
+                  <th className="py-2 pr-4 font-medium">{t.settings.colAction}</th>
+                  <th className="py-2 pr-4 font-medium">{t.settings.colTarget}</th>
+                  <th className="py-2 font-medium">{t.settings.colSummary}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredLogs.map((log) => (
+                  <tr key={log.logId}>
+                    <td className="py-2 pr-4 font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      {(log.createdAtIso || '').replace('T', ' ').slice(0, 19)}
+                    </td>
+                    <td className="py-2 pr-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      {log.actorEmail}
+                    </td>
+                    <td className="py-2 pr-4 font-mono text-cyan-600 dark:text-cyan-400 whitespace-nowrap">
+                      {log.action}
+                    </td>
+                    <td className="py-2 pr-4 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {log.targetId}
+                    </td>
+                    <td className="py-2 text-slate-700 dark:text-slate-300">{log.summary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

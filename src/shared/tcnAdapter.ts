@@ -21,8 +21,23 @@ export interface TcnAeInferenceAdapter {
   evaluateWindow(input: TcnAeWindowInput): Promise<TcnAeInferenceResult> | TcnAeInferenceResult;
 }
 
-export class AnalyticalTcnAeAdapter implements TcnAeInferenceAdapter {
+/**
+ * Unified TCN-AE anomaly scoring interface allowing drop-in replacement
+ * of the analytical signal-processing proxy with a trained ONNX model.
+ */
+export interface IAnomalyScorer {
+  readonly name: string;
+  readonly isTrainedModel: boolean;
+  scoreWindow(input: TcnAeWindowInput): Promise<TcnAeInferenceResult> | TcnAeInferenceResult;
+}
+
+/**
+ * Analytical TCN-AE proxy scorer (deterministic DSP reconstruction residual).
+ * Explicitly marked isTrainedModel = false until replaced by an exported .onnx model.
+ */
+export class AnalyticalTcnAeAdapter implements TcnAeInferenceAdapter, IAnomalyScorer {
   public readonly name = 'analytical-tcn-proxy';
+  public readonly isTrainedModel = false;
 
   public evaluateWindow(input: TcnAeWindowInput): TcnAeInferenceResult {
     const res = evaluateTcnAeResidual(
@@ -37,6 +52,11 @@ export class AnalyticalTcnAeAdapter implements TcnAeInferenceAdapter {
       engine: 'analytical-tcn-proxy',
     };
   }
+
+  public scoreWindow(input: TcnAeWindowInput): TcnAeInferenceResult {
+    return this.evaluateWindow(input);
+  }
 }
 
+export const PlaceholderTcnAeScorer = AnalyticalTcnAeAdapter;
 export const defaultTcnAeAdapter = new AnalyticalTcnAeAdapter();

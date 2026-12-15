@@ -7,7 +7,18 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 import { BOOTSTRAP_ADMIN_EMAIL } from '../shared/schemas';
 
@@ -110,8 +121,11 @@ test(
       // 1. Unauthenticated denied everywhere
       await assertFails(getDoc(doc(unauthDb, 'coilAssets', 'bay-01-3t-neuro')));
 
-      // 2. Viewer can read coilAssets, cannot write thresholdConfigs or read auditLogs
+      // 2. Viewer can get & list fleet coilAssets/thresholdConfigs/faultAlerts, cannot write thresholdConfigs or read/list auditLogs
       await assertSucceeds(getDoc(doc(viewerDb, 'coilAssets', 'bay-01-3t-neuro')));
+      await assertSucceeds(getDocs(query(collection(viewerDb, 'coilAssets'), limit(25))));
+      await assertSucceeds(getDocs(query(collection(viewerDb, 'thresholdConfigs'), limit(25))));
+      await assertSucceeds(getDocs(query(collection(viewerDb, 'faultAlerts'), limit(50))));
       await assertFails(
         setDoc(doc(viewerDb, 'thresholdConfigs', 'bay-01-3t-neuro'), {
           coilId: 'bay-01-3t-neuro',
@@ -126,6 +140,7 @@ test(
         })
       );
       await assertFails(getDoc(doc(viewerDb, 'auditLogs', 'log-seed-1')));
+      await assertFails(getDocs(query(collection(viewerDb, 'auditLogs'), orderBy('createdAt', 'desc'), limit(40))));
 
       // 3. Viewer cannot self-escalate role
       await assertFails(
@@ -150,6 +165,8 @@ test(
         })
       );
       await assertSucceeds(getDoc(doc(engineerDb, 'auditLogs', 'log-seed-1')));
+      await assertSucceeds(getDocs(query(collection(engineerDb, 'auditLogs'), orderBy('createdAt', 'desc'), limit(40))));
+      await assertSucceeds(getDocs(query(collection(bootstrapDb, 'auditLogs'), orderBy('createdAt', 'desc'), limit(40))));
       await assertFails(
         setDoc(doc(engineerDb, 'auditLogs', 'log-forged'), {
           logId: 'log-forged',

@@ -1,14 +1,70 @@
+import crypto from 'crypto';
+import cors from 'cors';
 import type { NextFunction, Request, Response } from 'express';
 import { type UserRole } from '../shared/schemas';
 import { verifyFirebaseIdToken, type TokenVerifierFn } from './firebaseAdmin';
 
 export interface AuthenticatedRequest extends Request {
+  requestId?: string;
   authUser?: {
     uid: string;
     email: string;
     role: UserRole;
     isBootstrapAdmin: boolean;
   };
+}
+
+export function requestCorrelationMiddleware(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
+  const incomingId = req.headers['x-request-id'];
+  const requestId =
+    typeof incomingId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(incomingId)
+      ? incomingId
+      : crypto.randomUUID();
+  req.requestId = requestId;
+  res.setHeader('X-Request-Id', requestId);
+  next();
+}
+
+function getAllowedOriginsSet(): Set<string> {
+  const allowed = new Set<string>(['http://localhost:5173', 'http://127.0.0.1:5173']);
+  if (process.env.APP_URL) {
+    try {
+      allowed.add(new URL(process.env.APP_URL).origin);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  const extra = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const origin of extra) {
+    allowed.add(origin);
+  }
+  return allowed;
+}
+
+export function createCorsMiddleware() {
+  return cors((req, callback) => {
+    const origin = req.headers.origin;
+    if (!origin) {
+      callback(null, { origin: false });
+      return;
+    }
+    const forwardedHost = req.headers['x-forwarded-host'] || req.headers.host;
+    const check = isAllowedOrigin(origin, forwardedHost);
+    callback(null, {
+      origin: check.allowed ? origin : false,
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+      credentials: false,
+      maxAge: 600,
+    });
+  });
 }
 
 export function securityHeadersMiddleware(_req: Request, res: Response, next: NextFunction) {
@@ -54,17 +110,14 @@ export function isAllowedOrigin(
     return { allowed: false, reason: 'Forbidden: Missing host header' };
   }
 
-  const extraAllowlist = (process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const extraAllowlist = getAllowedOriginsSet();
 
   try {
     const parsedOrigin = new URL(origin);
     if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
       return { allowed: false, reason: 'Forbidden: Unsupported origin protocol' };
     }
-    if (parsedOrigin.host === host || extraAllowlist.includes(parsedOrigin.origin)) {
+    if (parsedOrigin.host === host || extraAllowlist.has(parsedOrigin.origin)) {
       return { allowed: true };
     }
     return { allowed: false, reason: 'Forbidden: Cross-origin mutation rejected' };

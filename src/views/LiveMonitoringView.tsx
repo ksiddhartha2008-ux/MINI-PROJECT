@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlaskConical, Pause, Play, Zap } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import type {
   CoilAssetRecord,
   CoilAxis,
@@ -7,7 +8,11 @@ import type {
   TelemetryFrame,
   UserRole,
 } from '../shared/schemas';
-import { analyzeBenchmarkWindow, injectFaultOnServer } from '../lib/api-client';
+import {
+  analyzeBenchmarkWindow,
+  fetchScorerHealth,
+  injectFaultOnServer,
+} from '../lib/api-client';
 import {
   FftSpectrumChart,
   ResidualBurstChart,
@@ -44,6 +49,7 @@ export function LiveMonitoringView({
   userUid,
   userEmail,
 }: LiveMonitoringViewProps) {
+  const { t } = useLanguage();
   const [showAxes, setShowAxes] = useState({ x: true, y: true, z: true, recon: true });
   const [faultMode, setFaultMode] = useState<FaultMode>(frame?.activeFaultMode ?? 'healthy');
   const [faultAxis, setFaultAxis] = useState<CoilAxis>(frame?.activeAxis ?? 'X');
@@ -59,14 +65,21 @@ export function LiveMonitoringView({
   const [benchmarkResult, setBenchmarkResult] = useState<Awaited<
     ReturnType<typeof analyzeBenchmarkWindow>
   > | null>(null);
+  const [isTrainedModel, setIsTrainedModel] = useState(false);
 
   const canOperate = userRole === 'engineer' || userRole === 'admin';
+
+  useEffect(() => {
+    fetchScorerHealth()
+      .then((h) => setIsTrainedModel(Boolean(h.isTrainedModel)))
+      .catch(() => undefined);
+  }, []);
 
   async function handleInjectFault(targetMode: FaultMode, targetIntensity: number) {
     setInjectError(null);
     setInjectStatus(null);
     if (!canOperate || !userUid || !userEmail) {
-      setInjectError('Sign in with an Engineer or Admin account to inject fault states.');
+      setInjectError(t.live.signInInjectError);
       return;
     }
 
@@ -83,8 +96,8 @@ export function LiveMonitoringView({
 
       setInjectStatus(
         targetMode === 'healthy'
-          ? 'Restored nominal healthy gradient baseline.'
-          : `Active simulation: ${formatFaultModeLabel(targetMode)} (${Math.round(targetIntensity * 100)}%).`
+          ? t.live.restoredBaseline
+          : `${t.live.activeSimPrefix}: ${formatFaultModeLabel(targetMode, t.faultModes)} (${Math.round(targetIntensity * 100)}%).`
       );
     } catch (err) {
       setInjectError(err instanceof Error ? err.message : 'Failed to apply fault simulation.');
@@ -93,10 +106,23 @@ export function LiveMonitoringView({
     }
   }
 
+  function handleLoadSampleArray() {
+    const samples = Array.from({ length: 128 }, (_, i) => {
+      const ts = i / 20000;
+      const val =
+        1.85 * Math.sin(2 * Math.PI * 600 * ts) +
+        0.72 * Math.sin(2 * Math.PI * 1200 * ts) +
+        1.9 * Math.sin(2 * Math.PI * 4200 * ts);
+      return val.toFixed(3);
+    });
+    setCustomInput(samples.join(', '));
+    setBenchmarkError(null);
+  }
+
   async function handleRunBenchmark() {
     setBenchmarkError(null);
     if (!userUid) {
-      setBenchmarkError('Sign in with Google to run authenticated server signal analysis.');
+      setBenchmarkError(t.live.signInAnalyzeError);
       return;
     }
     setBenchmarkBusy(true);
@@ -108,7 +134,7 @@ export function LiveMonitoringView({
           .map((s) => Number(s.trim()))
           .filter((n) => Number.isFinite(n));
         if (parsed.length < 64) {
-          setBenchmarkError('Provide at least 64 comma-separated numeric vibration samples.');
+          setBenchmarkError(t.live.minSamplesError);
           setBenchmarkBusy(false);
           return;
         }
@@ -138,13 +164,14 @@ export function LiveMonitoringView({
         <div>
           <div className="flex items-center gap-3 flex-wrap">
             <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-              {coil.name} · Live DSP
+              {coil.name} · {t.live.liveDspSuffix}
             </h2>
             {frame && <SeverityIndicator severity={frame.metrics.severity} />}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
-            fs = {frame?.sampleRateHz ?? 20000} Hz · Window = {frame?.windowSamples ?? 2048} samples · Latent d² ={' '}
-            {(frame?.metrics.latentDistance ?? 0.24).toFixed(3)}
+            fs = {frame?.sampleRateHz ?? 20000} Hz · Window = {frame?.windowSamples ?? 2048} ·{' '}
+            {t.live.latentPrefix} = {(frame?.metrics.latentDistance ?? 0.24).toFixed(3)} ·{' '}
+            {isTrainedModel ? t.live.scorerBadgeOnnx : t.live.scorerBadgeProxy}
           </p>
         </div>
 
@@ -160,7 +187,7 @@ export function LiveMonitoringView({
                   : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
               }`}
             >
-              {key === 'recon' ? 'TCN-AE x̂' : `${key.toUpperCase()}-Axis`}
+              {key === 'recon' ? t.live.tcnReconBtn : `${key.toUpperCase()}${t.live.axisSuffix}`}
             </button>
           ))}
 
@@ -170,7 +197,7 @@ export function LiveMonitoringView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            <span>{paused ? 'Resume' : 'Pause'}</span>
+            <span>{paused ? t.live.resume : t.live.pause}</span>
           </button>
         </div>
       </div>
@@ -181,10 +208,10 @@ export function LiveMonitoringView({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Tri-Axial Acceleration & TCN-AE Reconstruction
+                {t.live.waveformTitle}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Time-domain vibration (m/s²) overlaid with dilated causal autoencoder baseline
+                {t.live.waveformSubtitle}
               </p>
             </div>
             <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
@@ -196,7 +223,7 @@ export function LiveMonitoringView({
 
           <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
-              <span>Point-Wise Reconstruction Residual ||x_t − x̂_t||²</span>
+              <span>{t.live.pointResidualLabel}</span>
               <span className="font-mono tabular-nums">
                 EWMA: {(frame?.metrics.ewmaResidual ?? 0.12).toFixed(3)}
               </span>
@@ -210,10 +237,10 @@ export function LiveMonitoringView({
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Hann-Windowed Power Spectral Density (0–10 kHz)
+                  {t.live.fftTitle}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Tracks 600/1200 Hz EPI harmonics vs. 4.2 kHz delamination and 6.9 kHz cavitation bands
+                  {t.live.fftSubtitle}
                 </p>
               </div>
             </div>
@@ -222,20 +249,26 @@ export function LiveMonitoringView({
 
           <div className="grid grid-cols-3 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
             <div>
-              <span className="text-slate-500 dark:text-slate-400 block">RMS X / Y / Z</span>
+              <span className="text-slate-500 dark:text-slate-400 block">
+                {t.live.rmsAxesLabel}
+              </span>
               <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                 {(frame?.metrics.rmsX ?? 0).toFixed(2)} / {(frame?.metrics.rmsY ?? 0).toFixed(2)} /{' '}
                 {(frame?.metrics.rmsZ ?? 0).toFixed(2)}
               </span>
             </div>
             <div>
-              <span className="text-slate-500 dark:text-slate-400 block">FBG Strain</span>
+              <span className="text-slate-500 dark:text-slate-400 block">
+                {t.live.fbgStrainLabel}
+              </span>
               <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                 {(frame?.metrics.fbgStrainMicro ?? 0).toFixed(1)} με
               </span>
             </div>
             <div className="text-right">
-              <span className="text-slate-500 dark:text-slate-400 block">Acoustic Emission</span>
+              <span className="text-slate-500 dark:text-slate-400 block">
+                {t.live.acousticLabel}
+              </span>
               <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                 {(frame?.metrics.acousticDb ?? 0).toFixed(1)} dB
               </span>
@@ -251,11 +284,11 @@ export function LiveMonitoringView({
             <div className="flex items-center gap-2">
               <Zap className="w-4 h-4 text-amber-500" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Fault Injection Simulator
+                {t.live.faultSimTitle}
               </h3>
             </div>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              {canOperate ? 'Engineer / Admin unlocked' : 'Requires Engineer or Admin sign-in'}
+              {canOperate ? t.live.engineerUnlocked : t.live.requiresEngineer}
             </span>
           </div>
 
@@ -265,7 +298,7 @@ export function LiveMonitoringView({
                 htmlFor="fault-mode-select"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                Degradation Signature
+                {t.live.degradationSignature}
               </label>
               <select
                 id="fault-mode-select"
@@ -273,12 +306,14 @@ export function LiveMonitoringView({
                 onChange={(e) => setFaultMode(e.target.value as FaultMode)}
                 className="w-full text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
               >
-                <option value="healthy">Nominal Healthy Baseline</option>
-                <option value="epoxies_delamination">Epoxy Resin Delamination (4.2 kHz)</option>
-                <option value="turn_to_turn_short">Turn-to-Turn Short (2.4 / 4.8 kHz)</option>
-                <option value="coolant_cavitation">Coolant Manifold Cavitation (6.9 kHz)</option>
-                <option value="lorentz_fatigue">Lorentz Force Fatigue Drift</option>
-                <option value="residual_drift">Broadband Residual Drift</option>
+                <option value="healthy">{t.live.faultOptions.healthy}</option>
+                <option value="epoxies_delamination">
+                  {t.live.faultOptions.epoxies_delamination}
+                </option>
+                <option value="turn_to_turn_short">{t.live.faultOptions.turn_to_turn_short}</option>
+                <option value="coolant_cavitation">{t.live.faultOptions.coolant_cavitation}</option>
+                <option value="lorentz_fatigue">{t.live.faultOptions.lorentz_fatigue}</option>
+                <option value="residual_drift">{t.live.faultOptions.residual_drift}</option>
               </select>
             </div>
 
@@ -287,7 +322,7 @@ export function LiveMonitoringView({
                 htmlFor="fault-axis-select"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
               >
-                Target Coil Axis
+                {t.live.targetAxis}
               </label>
               <select
                 id="fault-axis-select"
@@ -295,10 +330,10 @@ export function LiveMonitoringView({
                 onChange={(e) => setFaultAxis(e.target.value as CoilAxis)}
                 className="w-full text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
               >
-                <option value="X">X-Axis Saddle Coil</option>
-                <option value="Y">Y-Axis Saddle Coil</option>
-                <option value="Z">Z-Axis Solenoid Coil</option>
-                <option value="MULTI">Multi-Axis Coupled</option>
+                <option value="X">{t.live.axisOptions.X}</option>
+                <option value="Y">{t.live.axisOptions.Y}</option>
+                <option value="Z">{t.live.axisOptions.Z}</option>
+                <option value="MULTI">{t.live.axisOptions.MULTI}</option>
               </select>
             </div>
           </div>
@@ -309,7 +344,7 @@ export function LiveMonitoringView({
                 htmlFor="fault-intensity-range"
                 className="font-medium text-slate-600 dark:text-slate-300"
               >
-                Fault Severity Intensity
+                {t.live.faultIntensity}
               </label>
               <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
                 {Math.round(intensity * 100)}%
@@ -341,7 +376,7 @@ export function LiveMonitoringView({
               onClick={() => handleInjectFault(faultMode, intensity)}
               className="px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
             >
-              {injectBusy ? 'Applying…' : 'Apply Fault State'}
+              {injectBusy ? t.live.applying : t.live.applyFault}
             </button>
             <button
               type="button"
@@ -349,7 +384,7 @@ export function LiveMonitoringView({
               onClick={() => handleInjectFault('healthy', 0)}
               className="px-4 py-2 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
             >
-              Reset to Healthy
+              {t.live.resetHealthy}
             </button>
           </div>
         </div>
@@ -359,11 +394,11 @@ export function LiveMonitoringView({
             <div className="flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-cyan-500" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                TCN-AE Window Benchmark Analyzer
+                {t.live.benchmarkTitle}
               </h3>
             </div>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              Stateless server DSP check
+              {t.live.benchmarkSubtitle}
             </span>
           </div>
 
@@ -372,7 +407,7 @@ export function LiveMonitoringView({
               htmlFor="benchmark-preset-select"
               className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
             >
-              Reference Vibration Benchmark
+              {t.live.refBenchmarkLabel}
             </label>
             <select
               id="benchmark-preset-select"
@@ -380,26 +415,35 @@ export function LiveMonitoringView({
               onChange={(e) => setPreset(e.target.value as BenchmarkPreset)}
               className="w-full text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
             >
-              <option value="nominal_epi">Nominal 3.0T EPI Sequence (Healthy Baseline)</option>
-              <option value="nasa_ims_bearing">NASA IMS 20 kHz Degradation Window</option>
-              <option value="unsw_rtf_stage2">UNSW Run-to-Failure Stage 2 Harmonic</option>
-              <option value="hust_delamination">HUST Structural Delamination Impulse</option>
+              <option value="nominal_epi">{t.live.presets.nominal_epi}</option>
+              <option value="nasa_ims_bearing">{t.live.presets.nasa_ims_bearing}</option>
+              <option value="unsw_rtf_stage2">{t.live.presets.unsw_rtf_stage2}</option>
+              <option value="hust_delamination">{t.live.presets.hust_delamination}</option>
             </select>
           </div>
 
           <div>
-            <label
-              htmlFor="custom-samples-input"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-            >
-              Optional Custom Samples (comma-separated, min 64 points)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="custom-samples-input"
+                className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                {t.live.customSamplesLabel}
+              </label>
+              <button
+                type="button"
+                onClick={handleLoadSampleArray}
+                className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
+              >
+                {t.live.loadSampleBtn}
+              </button>
+            </div>
             <textarea
               id="custom-samples-input"
               rows={2}
               value={customInput}
               onChange={(e) => setCustomInput(e.target.value)}
-              placeholder="Leave blank to evaluate selected reference benchmark window…"
+              placeholder={t.live.customSamplesPlaceholder}
               className="w-full text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
             />
           </div>
@@ -415,19 +459,19 @@ export function LiveMonitoringView({
               onClick={handleRunBenchmark}
               className="px-4 py-2 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
             >
-              {benchmarkBusy ? 'Analyzing…' : 'Analyze Signal Window'}
+              {benchmarkBusy ? t.live.analyzing : t.live.analyzeWindowBtn}
             </button>
 
             {benchmarkResult && (
               <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
                 <span>
-                  Residual:{' '}
+                  {t.live.residualOut}:{' '}
                   <strong className="text-slate-900 dark:text-slate-100">
                     {benchmarkResult.analysis.rawResidual.toFixed(3)}
                   </strong>
                 </span>
                 <span>
-                  HI:{' '}
+                  {t.live.hiOut}:{' '}
                   <strong className="text-slate-900 dark:text-slate-100">
                     {benchmarkResult.analysis.ewmaEquivalentHi.toFixed(3)}
                   </strong>
