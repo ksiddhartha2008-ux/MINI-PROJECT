@@ -348,11 +348,13 @@ test('Normalized spec REST endpoints, CORS headers, X-Request-Id, and WS dynamic
     assert.equal(coilsRes.status, 200);
     const coilsJson = (await coilsRes.json()) as {
       coils: unknown[];
-      assets: Array<{ id: string; channels: unknown[] }>;
+      assets: Array<{ id: string; scannerId: string; lastInspected: string | null; channels: unknown[] }>;
     };
     assert.ok(coilsJson.coils.length >= 3);
     assert.ok(coilsJson.assets.length >= 3);
     assert.equal(coilsJson.assets[0].channels.length, 3);
+    assert.ok(coilsJson.assets[0].scannerId.length > 0);
+    assert.equal(coilsJson.assets[0].lastInspected, null);
 
     // 3. /api/coils/:id/channels and /api/coils/:id/severity
     const chRes = await fetch(`${srv.baseUrl}/api/coils/bay-01-3t-neuro/channels`);
@@ -364,9 +366,15 @@ test('Normalized spec REST endpoints, CORS headers, X-Request-Id, and WS dynamic
     assert.equal(sevRes.status, 200);
     const sevJson = (await sevRes.json()) as {
       coilId: string;
+      confidence: number;
+      since: string;
+      trend: string;
       stageThresholds: { early: number; moderate: number; critical: number };
     };
     assert.equal(sevJson.coilId, 'bay-01-3t-neuro');
+    assert.ok(sevJson.confidence >= 0.5 && sevJson.confidence <= 1);
+    assert.ok(sevJson.since.length > 10);
+    assert.ok(['improving', 'stable', 'worsening'].includes(sevJson.trend));
     assert.ok(sevJson.stageThresholds.early < sevJson.stageThresholds.critical);
 
     // 4. /api/telemetry/history validation & response

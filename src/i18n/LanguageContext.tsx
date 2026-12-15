@@ -18,7 +18,9 @@ const LanguageContext = createContext<LanguageContextValue>({
 function readInitialLanguage(): AppLanguage {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'hi' || saved === 'te') return saved;
+    if (saved === 'en' || saved === 'hi' || saved === 'te' || saved === 'ta' || saved === 'es') {
+      return saved;
+    }
   } catch {
     // Ignore storage access restrictions
   }

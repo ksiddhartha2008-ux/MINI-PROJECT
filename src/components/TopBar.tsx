@@ -108,7 +108,7 @@ export function TopBar({
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
           >
             <span className="capitalize text-cyan-600 dark:text-cyan-400">
-              {userRole === 'guest' ? 'guest' : t.settings.roles[userRole]}
+              {userRole === 'guest' ? t.common.guest : t.settings.roles[userRole]}
             </span>
             <span className="hidden sm:inline max-w-[140px] truncate">{userEmail}</span>
             <LogOut className="w-3.5 h-3.5" />

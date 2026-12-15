@@ -75,6 +75,16 @@ export function LiveMonitoringView({
       .catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    if (frame && frame.coilId === coil.coilId) {
+      setFaultMode(frame.activeFaultMode);
+      setFaultAxis(frame.activeAxis);
+      setIntensity(frame.faultIntensity > 0 ? frame.faultIntensity : 0.65);
+    }
+    setInjectError(null);
+    setInjectStatus(null);
+  }, [coil.coilId, frame?.coilId]);
+
   async function handleInjectFault(targetMode: FaultMode, targetIntensity: number) {
     setInjectError(null);
     setInjectStatus(null);

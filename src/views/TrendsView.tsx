@@ -80,7 +80,7 @@ export function TrendsView({
     return () => {
       active = false;
     };
-  }, [coil.coilId, coil.latestHealthIndex, range, userUid]);
+  }, [coil.coilId, range, userUid]);
 
   async function handleSaveSnapshot() {
     setErrorMsg(null);

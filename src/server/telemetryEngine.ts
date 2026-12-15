@@ -6,6 +6,7 @@ import {
   toAnomalyScorePoint,
   toCoilAsset,
   toFaultSeverityState,
+  type SeverityMetaInput,
 } from '../shared/contracts';
 import {
   analyzeCustomSignalWindow,
@@ -29,6 +30,7 @@ import type {
   FaultSeverityState,
   SensorChannel,
   SeverityStage,
+  SeverityTrend,
   TelemetryFrame,
   ThresholdConfigRecord,
   ThresholdInput,
@@ -67,6 +69,10 @@ interface InternalCoilState {
     windowSamples: 512 | 1024 | 2048;
   };
   latestFrame: TelemetryFrame | null;
+  severitySinceIso: string;
+  lastSeverity: SeverityStage;
+  trend: SeverityTrend;
+  lastInspectedIso: string | null;
   scoreHistory: AnomalyScorePoint[];
   vibrationHistory: VibrationReading[];
 }
@@ -116,6 +122,10 @@ export class CoilTelemetryEngine {
           windowSamples: thresh.windowSamples,
         },
         latestFrame: null,
+        severitySinceIso: new Date(nowMs).toISOString(),
+        lastSeverity: seed.status,
+        trend: 'stable',
+        lastInspectedIso: null,
         scoreHistory: [],
         vibrationHistory: [],
       };
@@ -165,6 +175,10 @@ export class CoilTelemetryEngine {
             windowSamples: fallbackThresh.windowSamples,
           },
           latestFrame: null,
+          severitySinceIso: new Date().toISOString(),
+          lastSeverity: coil.status,
+          trend: 'stable',
+          lastInspectedIso: null,
           scoreHistory: [],
           vibrationHistory: [],
         });
@@ -197,11 +211,20 @@ export class CoilTelemetryEngine {
 
   public listNormalizedCoils(): CoilAsset[] {
     return Array.from(this.coils.values()).map((c) =>
-      toCoilAsset(c.asset, c.latestFrame, {
-        earlyDegradation: c.thresholds.earlyDegradation,
-        moderate: c.thresholds.moderate,
-        critical: c.thresholds.critical,
-      })
+      toCoilAsset(
+        c.asset,
+        c.latestFrame,
+        {
+          earlyDegradation: c.thresholds.earlyDegradation,
+          moderate: c.thresholds.moderate,
+          critical: c.thresholds.critical,
+        },
+        {
+          sinceIso: c.severitySinceIso,
+          trend: c.trend,
+          lastInspectedIso: c.lastInspectedIso,
+        }
+      )
     );
   }
 
@@ -210,14 +233,33 @@ export class CoilTelemetryEngine {
     return buildCoilChannels(coilId);
   }
 
+  public getSeverityMeta(coilId: string): SeverityMetaInput | undefined {
+    const state = this.coils.get(coilId);
+    if (!state) return undefined;
+    return {
+      sinceIso: state.severitySinceIso,
+      trend: state.trend,
+      lastInspectedIso: state.lastInspectedIso,
+    };
+  }
+
   public getSeverityState(coilId: string): FaultSeverityState | null {
     const state = this.coils.get(coilId);
     if (!state) return null;
-    return toFaultSeverityState(state.asset, state.latestFrame, {
-      earlyDegradation: state.thresholds.earlyDegradation,
-      moderate: state.thresholds.moderate,
-      critical: state.thresholds.critical,
-    });
+    return toFaultSeverityState(
+      state.asset,
+      state.latestFrame,
+      {
+        earlyDegradation: state.thresholds.earlyDegradation,
+        moderate: state.thresholds.moderate,
+        critical: state.thresholds.critical,
+      },
+      {
+        sinceIso: state.severitySinceIso,
+        trend: state.trend,
+        lastInspectedIso: state.lastInspectedIso,
+      }
+    );
   }
 
   public getRecentAnomalyScores(coilId: string): AnomalyScorePoint[] {
@@ -237,12 +279,20 @@ export class CoilTelemetryEngine {
     return coilId ? this.alerts.filter((a) => a.coilId === coilId) : [...this.alerts];
   }
 
+  public markInspected(coilId: string, nowIso = new Date().toISOString()) {
+    const state = this.coils.get(coilId);
+    if (state) {
+      state.lastInspectedIso = nowIso;
+    }
+  }
+
   public acknowledgeAlertInMemory(alertId: string, note: string, actorUid: string): boolean {
     const target = this.alerts.find((a) => a.alertId === alertId);
     if (!target) return false;
     target.acknowledged = true;
     target.acknowledgedNote = note;
     target.acknowledgedByUid = actorUid;
+    this.markInspected(target.coilId);
     return true;
   }
 
@@ -320,14 +370,23 @@ export class CoilTelemetryEngine {
       windowSamples: Math.min(state.thresholds.windowSamples, 1024),
     });
 
+    const prevEwma = state.ewmaResidual;
     const { ewmaResidual, healthIndex } = updateEwmaHealthIndex(
-      state.ewmaResidual,
+      prevEwma,
       analysis.rawResidual,
       state.thresholds.ewmaLambda
     );
     state.ewmaResidual = ewmaResidual;
 
+    const delta = ewmaResidual - prevEwma;
+    state.trend = delta > 0.015 ? 'worsening' : delta < -0.015 ? 'improving' : 'stable';
+
     const severity = classifySeverity(ewmaResidual, state.thresholds);
+    const frameIso = new Date(nowMs).toISOString();
+    if (severity !== state.lastSeverity) {
+      state.lastSeverity = severity;
+      state.severitySinceIso = frameIso;
+    }
 
     const frame: TelemetryFrame = {
       coilId,

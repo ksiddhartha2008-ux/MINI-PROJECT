@@ -7,10 +7,18 @@ import type {
   FaultSeverityState,
   SensorChannel,
   ServerMessage,
+  SeverityTrend,
   TelemetryFrame,
   ThresholdConfigRecord,
   VibrationReading,
 } from './schemas';
+
+export interface SeverityMetaInput {
+  sinceIso?: string;
+  trend?: SeverityTrend;
+  lastInspectedIso?: string | null;
+  confidence?: number;
+}
 
 export function buildCoilChannels(coilId: string): SensorChannel[] {
   return [
@@ -20,38 +28,65 @@ export function buildCoilChannels(coilId: string): SensorChannel[] {
   ];
 }
 
+export function computeSeverityConfidence(
+  score: number,
+  early: number,
+  moderate: number,
+  critical: number
+): number {
+  const boundaries = [early, moderate, critical];
+  let minGap = Infinity;
+  for (const b of boundaries) {
+    const gap = Math.abs(score - b);
+    if (gap < minGap) minGap = gap;
+  }
+  // Confidence scales from 0.65 right at a threshold boundary up to 0.99 when well inside a band
+  const raw = 0.65 + Math.min(0.34, minGap * 1.45);
+  return Number(Math.max(0.5, Math.min(0.99, raw)).toFixed(3));
+}
+
 export function toFaultSeverityState(
   record: CoilAssetRecord,
   frame?: TelemetryFrame | null,
-  thresholds?: Pick<ThresholdConfigRecord, 'earlyDegradation' | 'moderate' | 'critical'>
+  thresholds?: Pick<ThresholdConfigRecord, 'earlyDegradation' | 'moderate' | 'critical'>,
+  meta?: SeverityMetaInput
 ): FaultSeverityState {
   const early = frame?.thresholds.earlyDegradation ?? thresholds?.earlyDegradation ?? 0.35;
   const moderate = frame?.thresholds.moderate ?? thresholds?.moderate ?? 0.58;
   const critical = frame?.thresholds.critical ?? thresholds?.critical ?? 0.78;
+  const score = frame?.metrics.ewmaResidual ?? record.latestResidual;
+  const updatedAt = frame?.timestampIso ?? new Date().toISOString();
+
   return {
     coilId: record.coilId,
     severity: frame?.metrics.severity ?? record.status,
-    currentScore: frame?.metrics.ewmaResidual ?? record.latestResidual,
+    confidence: meta?.confidence ?? computeSeverityConfidence(score, early, moderate, critical),
+    since: meta?.sinceIso ?? updatedAt,
+    trend: meta?.trend ?? 'stable',
+    currentScore: score,
     stageThresholds: {
       early,
       moderate,
       critical,
     },
-    updatedAt: frame?.timestampIso ?? new Date().toISOString(),
+    updatedAt,
   };
 }
 
 export function toCoilAsset(
   record: CoilAssetRecord,
   frame?: TelemetryFrame | null,
-  thresholds?: Pick<ThresholdConfigRecord, 'earlyDegradation' | 'moderate' | 'critical'>
+  thresholds?: Pick<ThresholdConfigRecord, 'earlyDegradation' | 'moderate' | 'critical'>,
+  meta?: SeverityMetaInput
 ): CoilAsset {
   return {
     id: record.coilId,
     name: record.name,
+    scannerId: record.scannerModel,
     location: record.location,
+    lastInspected: meta?.lastInspectedIso ?? null,
     channels: buildCoilChannels(record.coilId),
-    status: toFaultSeverityState(record, frame, thresholds),
+    status: toFaultSeverityState(record, frame, thresholds, meta),
   };
 }
 
@@ -84,7 +119,10 @@ export function toAnomalyScorePoint(frame: TelemetryFrame): AnomalyScorePoint {
   };
 }
 
-export function frameToServerMessages(frame: TelemetryFrame): ServerMessage[] {
+export function frameToServerMessages(
+  frame: TelemetryFrame,
+  meta?: SeverityMetaInput
+): ServerMessage[] {
   const readings = buildVibrationReadingsFromFrame(frame);
   const messages: ServerMessage[] = readings.map((reading) => ({
     type: 'vibration',
@@ -99,6 +137,16 @@ export function frameToServerMessages(frame: TelemetryFrame): ServerMessage[] {
     payload: {
       coilId: frame.coilId,
       severity: frame.metrics.severity,
+      confidence:
+        meta?.confidence ??
+        computeSeverityConfidence(
+          frame.metrics.ewmaResidual,
+          frame.thresholds.earlyDegradation,
+          frame.thresholds.moderate,
+          frame.thresholds.critical
+        ),
+      since: meta?.sinceIso ?? frame.timestampIso,
+      trend: meta?.trend ?? 'stable',
       currentScore: frame.metrics.ewmaResidual,
       stageThresholds: {
         early: frame.thresholds.earlyDegradation,

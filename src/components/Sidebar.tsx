@@ -35,7 +35,7 @@ const NAV_IDS: { id: NavTab; icon: typeof LayoutDashboard }[] = [
   { id: 'settings', icon: SlidersHorizontal },
 ];
 
-const LANGUAGES: AppLanguage[] = ['en', 'hi', 'te'];
+const LANGUAGES: AppLanguage[] = ['en', 'hi', 'te', 'ta', 'es'];
 
 export function Sidebar({
   activeTab,
@@ -146,36 +146,27 @@ export function Sidebar({
       </div>
 
       {/* Language Switcher */}
-      <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-        <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+        <label
+          htmlFor="sidebar-language-select"
+          className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400"
+        >
           <Languages className="w-3.5 h-3.5 shrink-0" />
           <span>{t.sidebar.language}</span>
-        </div>
-        <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-md bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-          role="group"
-          aria-label={t.sidebar.language}
+        </label>
+        <select
+          id="sidebar-language-select"
+          data-testid="language-select"
+          value={language}
+          onChange={(e) => setLanguage(e.target.value as AppLanguage)}
+          className="w-full text-xs font-medium bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
         >
-          {LANGUAGES.map((lang) => {
-            const active = language === lang;
-            return (
-              <button
-                key={lang}
-                type="button"
-                onClick={() => setLanguage(lang)}
-                aria-pressed={active}
-                data-testid={`lang-btn-${lang}`}
-                className={`px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {LANGUAGE_LABELS[lang].native}
-              </button>
-            );
-          })}
-        </div>
+          {LANGUAGES.map((lang) => (
+            <option key={lang} value={lang}>
+              {LANGUAGE_LABELS[lang].native} ({LANGUAGE_LABELS[lang].name})
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-xs">

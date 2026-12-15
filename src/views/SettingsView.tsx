@@ -283,7 +283,7 @@ export function SettingsView({
             </div>
             <span className="text-xs text-slate-500 dark:text-slate-400 capitalize">
               {t.settings.yourRolePrefix}:{' '}
-              {userRole === 'guest' ? 'guest' : t.settings.roles[userRole]}
+              {userRole === 'guest' ? t.common.guest : t.settings.roles[userRole]}
             </span>
           </div>
 

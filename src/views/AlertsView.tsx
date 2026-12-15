@@ -16,6 +16,7 @@ interface AlertsViewProps {
   userRole: UserRole | 'guest';
   userUid: string | null;
   userEmail: string | null;
+  onAlertAcknowledged?: (alertId: string, note: string, actorUid: string) => void;
 }
 
 type AlertFilter = 'all' | 'open' | 'critical' | 'moderate' | 'early_degradation' | 'acknowledged';
@@ -32,6 +33,7 @@ export function AlertsView({
   userRole,
   userUid,
   userEmail,
+  onAlertAcknowledged,
 }: AlertsViewProps) {
   const { t } = useLanguage();
   const [filter, setFilter] = useState<AlertFilter>('all');
@@ -121,6 +123,7 @@ export function AlertsView({
     setSubmitting(true);
     try {
       await acknowledgeAlertOnServer(alert.alertId, parsed.data.note);
+      onAlertAcknowledged?.(alert.alertId, parsed.data.note, userUid);
       setActiveAlertId(null);
       setNote('');
     } catch (err) {

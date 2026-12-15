@@ -260,9 +260,14 @@ export interface AnomalyScorePoint {
   threshold: number;
 }
 
+export type SeverityTrend = 'improving' | 'stable' | 'worsening';
+
 export interface FaultSeverityState {
   coilId: string;
   severity: FaultSeverity;
+  confidence: number;
+  since: string;
+  trend: SeverityTrend;
   currentScore: number;
   stageThresholds: {
     early: number;
@@ -275,7 +280,9 @@ export interface FaultSeverityState {
 export interface CoilAsset {
   id: string;
   name: string;
+  scannerId: string;
   location: string;
+  lastInspected: string | null;
   channels: SensorChannel[];
   status: FaultSeverityState;
 }
@@ -298,5 +305,6 @@ export type ServerMessage =
 export type ClientMessage = {
   type: 'subscribe';
   coilId: string;
+  mode?: 'frame' | 'normalized';
 };
 

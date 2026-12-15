@@ -13,7 +13,7 @@ import type {
   ThresholdConfigRecord,
   UserRole,
 } from './shared/schemas';
-import { buildHistoricalSeries } from './shared/dsp';
+import { buildHistoricalSeries, type LongitudinalPoint } from './shared/dsp';
 import { auth, googleAuthProvider, testFirestoreConnection } from './lib/firebase';
 import {
   subscribeAuditLogs,
@@ -22,7 +22,12 @@ import {
   subscribeThresholdConfigs,
   syncUserProfile,
 } from './lib/firestore-service';
-import { seedFleetOnServer, useTelemetryWebSocket } from './lib/api-client';
+import {
+  fetchCoilsFromServer,
+  fetchHistoryFromServer,
+  seedFleetOnServer,
+  useTelemetryWebSocket,
+} from './lib/api-client';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar, type NavTab } from './components/Sidebar';
@@ -53,10 +58,27 @@ function CoilGuardWorkspace() {
   const [thresholdsMap, setThresholdsMap] =
     useState<Record<string, ThresholdConfigRecord>>(SEED_THRESHOLDS);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(SEED_AUDIT_LOGS);
+  const [overviewHistory, setOverviewHistory] = useState<LongitudinalPoint[]>(() =>
+    buildHistoricalSeries(SEED_COILS[0].coilId, '24H', SEED_COILS[0].latestHealthIndex)
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    let active = true;
+    fetchCoilsFromServer()
+      .then((res) => {
+        if (active && res.coils.length > 0) {
+          setCoils(res.coils);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     testFirestoreConnection();
@@ -151,15 +173,40 @@ function CoilGuardWorkspace() {
     [thresholdsMap, activeCoil.coilId]
   );
 
-  const overviewHistory = useMemo(
-    () => buildHistoricalSeries(activeCoil.coilId, '24H', activeCoil.latestHealthIndex),
-    [activeCoil.coilId, activeCoil.latestHealthIndex]
-  );
+  useEffect(() => {
+    let active = true;
+    fetchHistoryFromServer(activeCoil.coilId, '24H')
+      .then((res) => {
+        if (active && res.series.length > 0) {
+          setOverviewHistory(res.series);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setOverviewHistory(
+            buildHistoricalSeries(activeCoil.coilId, '24H', activeCoil.latestHealthIndex)
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeCoil.coilId]);
 
   const openAlertCount = useMemo(
     () => alerts.filter((a) => !a.acknowledged).length,
     [alerts]
   );
+
+  function handleAlertAcknowledged(alertId: string, note: string, actorUid: string) {
+    setAlerts((prev) =>
+      prev.map((a) =>
+        a.alertId === alertId
+          ? { ...a, acknowledged: true, acknowledgedNote: note, acknowledgedByUid: actorUid }
+          : a
+      )
+    );
+  }
 
   async function handleSignIn() {
     setAuthError(null);
@@ -282,6 +329,7 @@ function CoilGuardWorkspace() {
               userRole={userRole}
               userUid={userUid}
               userEmail={userEmail}
+              onAlertAcknowledged={handleAlertAcknowledged}
             />
           )}
 

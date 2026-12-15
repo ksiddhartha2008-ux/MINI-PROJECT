@@ -137,7 +137,8 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
   function sendFrameToSocket(ws: WebSocket, frame: TelemetryFrame, normalizedMode: boolean) {
     if (ws.readyState !== WebSocket.OPEN) return;
     if (normalizedMode) {
-      for (const msg of frameToServerMessages(frame)) {
+      const meta = engine.getSeverityMeta(frame.coilId);
+      for (const msg of frameToServerMessages(frame, meta)) {
         ws.send(JSON.stringify(msg));
       }
     } else {
@@ -156,7 +157,8 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
       const meta = clientMeta.get(ws);
       if (meta?.normalizedMode) {
         if (!normalizedSerialized) {
-          normalizedSerialized = frameToServerMessages(frame).map((m) => JSON.stringify(m));
+          const sevMeta = engine.getSeverityMeta(coilId);
+          normalizedSerialized = frameToServerMessages(frame, sevMeta).map((m) => JSON.stringify(m));
         }
         for (const msg of normalizedSerialized) {
           ws.send(msg);
@@ -570,6 +572,7 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
       }
 
       if (skipFirestore || !req.authUser) {
+        engine.markInspected(coilId);
         return res.status(201).json({ snapshotId: `snp-${Date.now()}`, coilId });
       }
 
@@ -585,6 +588,7 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
           error: 'Firestore Admin IAM permissions are required to persist snapshots server-side.',
         });
       }
+      engine.markInspected(coilId);
       return res.status(201).json({ snapshotId, coilId });
     }
   );

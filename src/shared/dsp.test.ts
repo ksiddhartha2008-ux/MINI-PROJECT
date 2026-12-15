@@ -209,14 +209,22 @@ test('normalized contract adapters map CoilAssetRecord, TelemetryFrame, and Faul
     fftSpectrum: [{ freqHz: 1000, magnitudeDb: 4.5, baselineDb: -12 }],
   };
 
-  const sev = toFaultSeverityState(record, sampleFrame);
+  const sev = toFaultSeverityState(record, sampleFrame, undefined, {
+    sinceIso: '2027-01-01T00:00:00.000Z',
+    trend: 'worsening',
+  });
   assert.equal(sev.coilId, 'bay-01-3t-neuro');
   assert.equal(sev.severity, 'early_degradation');
   assert.equal(sev.currentScore, 0.41);
   assert.equal(sev.stageThresholds.critical, 0.78);
+  assert.equal(sev.trend, 'worsening');
+  assert.equal(sev.since, '2027-01-01T00:00:00.000Z');
+  assert.ok(sev.confidence >= 0.5 && sev.confidence <= 1);
 
   const asset = toCoilAsset(record, sampleFrame);
   assert.equal(asset.id, 'bay-01-3t-neuro');
+  assert.equal(asset.scannerId, 'MAGNETOM-3T-01');
+  assert.equal(asset.lastInspected, null);
   assert.equal(asset.channels.length, 3);
   assert.equal(asset.status.severity, 'early_degradation');
 

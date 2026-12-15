@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Area,
   AreaChart,
@@ -12,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useLanguage } from '../i18n/LanguageContext';
 import type { SpectrumBin, WaveformPoint } from '../shared/schemas';
 import type { LongitudinalPoint } from '../shared/dsp';
 
@@ -25,13 +27,14 @@ function chartColors(isDark: boolean) {
   };
 }
 
-export function HealthTrajectoryChart({
+export const HealthTrajectoryChart = memo(function HealthTrajectoryChart({
   data,
   isDark,
 }: {
   data: LongitudinalPoint[];
   isDark: boolean;
 }) {
+  const { t } = useLanguage();
   const c = chartColors(isDark);
   return (
     <div className="h-64 w-full">
@@ -74,18 +77,28 @@ export function HealthTrajectoryChart({
             y={0.75}
             stroke="#F59E0B"
             strokeDasharray="4 4"
-            label={{ value: 'Stage 1 (0.75)', position: 'insideBottomRight', fill: '#F59E0B', fontSize: 10 }}
+            label={{
+              value: t.charts.stage1Limit,
+              position: 'insideBottomRight',
+              fill: '#F59E0B',
+              fontSize: 10,
+            }}
           />
           <ReferenceLine
             y={0.5}
             stroke="#EF4444"
             strokeDasharray="4 4"
-            label={{ value: 'Critical (0.50)', position: 'insideBottomRight', fill: '#EF4444', fontSize: 10 }}
+            label={{
+              value: t.charts.criticalLimit,
+              position: 'insideBottomRight',
+              fill: '#EF4444',
+              fontSize: 10,
+            }}
           />
           <Area
             type="monotone"
             dataKey="healthIndex"
-            name="Health Index"
+            name={t.charts.healthIndex}
             stroke="#06B6D4"
             strokeWidth={2}
             fill="url(#hiFill)"
@@ -95,9 +108,9 @@ export function HealthTrajectoryChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
-export function TriAxialWaveformChart({
+export const TriAxialWaveformChart = memo(function TriAxialWaveformChart({
   waveform,
   isDark,
   showAxes,
@@ -106,6 +119,7 @@ export function TriAxialWaveformChart({
   isDark: boolean;
   showAxes: { x: boolean; y: boolean; z: boolean; recon: boolean };
 }) {
+  const { t } = useLanguage();
   const c = chartColors(isDark);
   return (
     <div className="h-64 w-full">
@@ -135,7 +149,7 @@ export function TriAxialWaveformChart({
             <Line
               type="monotone"
               dataKey="x"
-              name="X-Axis (m/s²)"
+              name={t.charts.xAxisSeries}
               stroke="#06B6D4"
               strokeWidth={1.75}
               dot={false}
@@ -146,7 +160,7 @@ export function TriAxialWaveformChart({
             <Line
               type="monotone"
               dataKey="y"
-              name="Y-Axis (m/s²)"
+              name={t.charts.yAxisSeries}
               stroke="#3B82F6"
               strokeWidth={1.5}
               dot={false}
@@ -157,7 +171,7 @@ export function TriAxialWaveformChart({
             <Line
               type="monotone"
               dataKey="z"
-              name="Z-Axis (m/s²)"
+              name={t.charts.zAxisSeries}
               stroke="#10B981"
               strokeWidth={1.5}
               dot={false}
@@ -168,7 +182,7 @@ export function TriAxialWaveformChart({
             <Line
               type="monotone"
               dataKey="reconstructed"
-              name="TCN-AE Recon"
+              name={t.charts.tcnReconSeries}
               stroke="#F59E0B"
               strokeDasharray="4 3"
               strokeWidth={1.5}
@@ -180,15 +194,16 @@ export function TriAxialWaveformChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
-export function ResidualBurstChart({
+export const ResidualBurstChart = memo(function ResidualBurstChart({
   waveform,
   isDark,
 }: {
   waveform: WaveformPoint[];
   isDark: boolean;
 }) {
+  const { t } = useLanguage();
   const c = chartColors(isDark);
   return (
     <div className="h-40 w-full">
@@ -216,7 +231,7 @@ export function ResidualBurstChart({
           />
           <Bar
             dataKey="residual"
-            name="Point Residual ||x-x̂||²"
+            name={t.charts.pointResidualSeries}
             fill="#F59E0B"
             isAnimationActive={false}
           />
@@ -224,15 +239,16 @@ export function ResidualBurstChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
-export function FftSpectrumChart({
+export const FftSpectrumChart = memo(function FftSpectrumChart({
   spectrum,
   isDark,
 }: {
   spectrum: SpectrumBin[];
   isDark: boolean;
 }) {
+  const { t } = useLanguage();
   const c = chartColors(isDark);
   return (
     <div className="h-64 w-full">
@@ -275,7 +291,7 @@ export function FftSpectrumChart({
           <Area
             type="monotone"
             dataKey="magnitudeDb"
-            name="Live PSD (dB)"
+            name={t.charts.livePsdSeries}
             stroke="#38BDF8"
             strokeWidth={2}
             fill="url(#fftFill)"
@@ -284,7 +300,7 @@ export function FftSpectrumChart({
           <Line
             type="monotone"
             dataKey="baselineDb"
-            name="Healthy Baseline (dB)"
+            name={t.charts.healthyBaselineSeries}
             stroke="#64748B"
             strokeDasharray="4 4"
             strokeWidth={1.25}
@@ -295,9 +311,9 @@ export function FftSpectrumChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});
 
-export function ResidualComparisonChart({
+export const ResidualComparisonChart = memo(function ResidualComparisonChart({
   data,
   earlyThreshold,
   moderateThreshold,
@@ -310,6 +326,7 @@ export function ResidualComparisonChart({
   criticalThreshold: number;
   isDark: boolean;
 }) {
+  const { t } = useLanguage();
   const c = chartColors(isDark);
   return (
     <div className="h-64 w-full">
@@ -340,7 +357,7 @@ export function ResidualComparisonChart({
           <Line
             type="monotone"
             dataKey="ewmaResidual"
-            name="EWMA Residual"
+            name={t.charts.ewmaResidualSeries}
             stroke="#06B6D4"
             strokeWidth={2}
             dot={false}
@@ -349,7 +366,7 @@ export function ResidualComparisonChart({
           <Line
             type="monotone"
             dataKey="rmsAccel"
-            name="RMS Accel (m/s²)"
+            name={t.charts.rmsAccelSeries}
             stroke="#64748B"
             strokeWidth={1.5}
             dot={false}
@@ -359,4 +376,4 @@ export function ResidualComparisonChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});

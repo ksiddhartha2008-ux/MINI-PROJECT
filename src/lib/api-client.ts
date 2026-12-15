@@ -5,6 +5,8 @@ import type {
   AnomalyAlert,
   AnomalyScorePoint,
   BenchmarkAnalyzeSchema,
+  CoilAsset,
+  CoilAssetRecord,
   FaultInjectionInput,
   FaultSeverityState,
   SensorChannel,
@@ -60,6 +62,14 @@ export async function fetchScorerHealth(): Promise<{
   isTrainedModel: boolean;
 }> {
   const res = await fetch(apiUrl('/api/health'));
+  return parseJsonResponse(res);
+}
+
+export async function fetchCoilsFromServer(): Promise<{
+  coils: CoilAssetRecord[];
+  assets: CoilAsset[];
+}> {
+  const res = await fetch(apiUrl('/api/coils'));
   return parseJsonResponse(res);
 }
 
