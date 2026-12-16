@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { CoilAxis, SeverityStage } from '../shared/schemas';
 
@@ -21,7 +22,7 @@ function axisStroke(axis: 'X' | 'Y' | 'Z', activeAxis: CoilAxis, severity: Sever
   return '#EF4444';
 }
 
-export function CoilAssemblySchematic({
+export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
   coilName,
   fieldStrengthTesla,
   activeAxis,
@@ -61,7 +62,7 @@ export function CoilAssemblySchematic({
           viewBox="0 0 360 210"
           className="w-full max-w-[340px] h-auto"
           role="img"
-          aria-label={`Cross-sectional schematic of ${coilName} gradient coil axes and optical strain sensors`}
+          aria-label={`${t.schematic.ariaPrefix} ${coilName}`}
         >
           {/* Outer cryostat bore housing */}
           <circle
@@ -213,4 +214,4 @@ export function CoilAssemblySchematic({
       </div>
     </div>
   );
-}
+});

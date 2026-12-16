@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { SeverityStage } from '../shared/schemas';
 
@@ -23,7 +24,7 @@ const SEVERITY_META: Record<
   },
 };
 
-export function SeverityIndicator({
+export const SeverityIndicator = memo(function SeverityIndicator({
   severity,
   compact = false,
 }: {
@@ -47,7 +48,7 @@ export function SeverityIndicator({
       <span>{label}</span>
     </span>
   );
-}
+});
 
 export function formatFaultModeLabel(
   mode: string,

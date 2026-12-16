@@ -524,7 +524,14 @@ export async function seedFleetIfEmptyAdmin(actorUid: string, actorEmail: string
         residualScore: alert.residualScore,
         healthIndex: alert.healthIndex,
         message: alert.message.slice(0, FIELD_LIMITS.MESSAGE_MAX),
-        acknowledged: false,
+        acknowledged: alert.acknowledged,
+        ...(alert.acknowledged
+          ? {
+              acknowledgedByUid: alert.acknowledgedByUid ?? actorUid,
+              acknowledgedNote: alert.acknowledgedNote ?? null,
+              acknowledgedAt: FieldValue.serverTimestamp(),
+            }
+          : {}),
         createdByUid: actorUid,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),

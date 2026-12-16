@@ -73,8 +73,14 @@ export async function fetchCoilsFromServer(): Promise<{
   return parseJsonResponse(res);
 }
 
-export async function fetchSnapshotFromServer(coilId: string): Promise<TelemetryFrame> {
-  const res = await fetch(apiUrl(`/api/coils/${encodeURIComponent(coilId)}/telemetry/snapshot`));
+export async function fetchSnapshotFromServer(
+  coilId: string,
+  signal?: AbortSignal
+): Promise<TelemetryFrame> {
+  const res = await fetch(
+    apiUrl(`/api/coils/${encodeURIComponent(coilId)}/telemetry/snapshot`),
+    { signal }
+  );
   return parseJsonResponse<TelemetryFrame>(res);
 }
 
@@ -92,7 +98,8 @@ export async function fetchCoilSeverityFromServer(coilId: string): Promise<Fault
 
 export async function fetchHistoryFromServer(
   coilId: string,
-  range: '24H' | '7D' | '30D' | '90D'
+  range: '24H' | '7D' | '30D' | '90D',
+  signal?: AbortSignal
 ): Promise<{
   coilId: string;
   range: string;
@@ -101,7 +108,8 @@ export async function fetchHistoryFromServer(
   readings?: VibrationReading[];
 }> {
   const res = await fetch(
-    apiUrl(`/api/telemetry/history?coilId=${encodeURIComponent(coilId)}&range=${encodeURIComponent(range)}`)
+    apiUrl(`/api/telemetry/history?coilId=${encodeURIComponent(coilId)}&range=${encodeURIComponent(range)}`),
+    { signal }
   );
   return parseJsonResponse(res);
 }
@@ -231,16 +239,16 @@ export function useTelemetryWebSocket(coilId: string, paused: boolean, authentic
   }, [coilId]);
 
   useEffect(() => {
-    let active = true;
-    fetchSnapshotFromServer(coilId)
+    const controller = new AbortController();
+    fetchSnapshotFromServer(coilId, controller.signal)
       .then((snap) => {
-        if (active && !pausedRef.current) setFrame(snap);
+        if (!controller.signal.aborted && !pausedRef.current) setFrame(snap);
       })
       .catch(() => {
-        // Non-fatal fallback
+        // Non-fatal fallback or abort
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [coilId]);
 

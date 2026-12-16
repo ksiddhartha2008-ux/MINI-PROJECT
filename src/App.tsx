@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   SEED_ALERTS,
@@ -33,10 +33,19 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OverviewView } from './views/OverviewView';
-import { LiveMonitoringView } from './views/LiveMonitoringView';
-import { TrendsView } from './views/TrendsView';
-import { AlertsView } from './views/AlertsView';
-import { SettingsView } from './views/SettingsView';
+
+const LiveMonitoringView = lazy(() =>
+  import('./views/LiveMonitoringView').then((m) => ({ default: m.LiveMonitoringView }))
+);
+const TrendsView = lazy(() =>
+  import('./views/TrendsView').then((m) => ({ default: m.TrendsView }))
+);
+const AlertsView = lazy(() =>
+  import('./views/AlertsView').then((m) => ({ default: m.AlertsView }))
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
 
 function CoilGuardWorkspace() {
   const { t } = useLanguage();
@@ -174,22 +183,22 @@ function CoilGuardWorkspace() {
   );
 
   useEffect(() => {
-    let active = true;
-    fetchHistoryFromServer(activeCoil.coilId, '24H')
+    const controller = new AbortController();
+    fetchHistoryFromServer(activeCoil.coilId, '24H', controller.signal)
       .then((res) => {
-        if (active && res.series.length > 0) {
+        if (!controller.signal.aborted && res.series.length > 0) {
           setOverviewHistory(res.series);
         }
       })
       .catch(() => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setOverviewHistory(
             buildHistoricalSeries(activeCoil.coilId, '24H', activeCoil.latestHealthIndex)
           );
         }
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [activeCoil.coilId]);
 
@@ -198,15 +207,18 @@ function CoilGuardWorkspace() {
     [alerts]
   );
 
-  function handleAlertAcknowledged(alertId: string, note: string, actorUid: string) {
-    setAlerts((prev) =>
-      prev.map((a) =>
-        a.alertId === alertId
-          ? { ...a, acknowledged: true, acknowledgedNote: note, acknowledgedByUid: actorUid }
-          : a
-      )
-    );
-  }
+  const handleAlertAcknowledged = useCallback(
+    (alertId: string, note: string, actorUid: string) => {
+      setAlerts((prev) =>
+        prev.map((a) =>
+          a.alertId === alertId
+            ? { ...a, acknowledged: true, acknowledgedNote: note, acknowledgedByUid: actorUid }
+            : a
+        )
+      );
+    },
+    []
+  );
 
   async function handleSignIn() {
     setAuthError(null);
@@ -285,65 +297,76 @@ function CoilGuardWorkspace() {
             </div>
           )}
 
-          {activeTab === 'overview' && (
-            <OverviewView
-              coil={activeCoil}
-              frame={frame}
-              history={overviewHistory}
-              alerts={alerts}
-              isDark={isDark}
-              onNavigate={setActiveTab}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" aria-busy="true">
+                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+              </div>
+            }
+          >
+            {activeTab === 'overview' && (
+              <OverviewView
+                coil={activeCoil}
+                frame={frame}
+                history={overviewHistory}
+                alerts={alerts}
+                isDark={isDark}
+                onNavigate={setActiveTab}
+              />
+            )}
 
-          {activeTab === 'live' && (
-            <LiveMonitoringView
-              coil={activeCoil}
-              frame={frame}
-              paused={streamPaused}
-              onTogglePause={() => setStreamPaused((p) => !p)}
-              onFrameUpdated={(updated) => setFrame(updated)}
-              isDark={isDark}
-              userRole={userRole}
-              userUid={userUid}
-              userEmail={userEmail}
-            />
-          )}
+            {activeTab === 'live' && (
+              <LiveMonitoringView
+                coil={activeCoil}
+                frame={frame}
+                paused={streamPaused}
+                onTogglePause={() => setStreamPaused((p) => !p)}
+                onFrameUpdated={(updated) => setFrame(updated)}
+                isDark={isDark}
+                userRole={userRole}
+                userUid={userUid}
+                userEmail={userEmail}
+              />
+            )}
 
-          {activeTab === 'trends' && (
-            <TrendsView
-              coil={activeCoil}
-              frame={frame}
-              thresholds={activeThresholds}
-              isDark={isDark}
-              userRole={userRole}
-              userUid={userUid}
-              userEmail={userEmail}
-            />
-          )}
+            {activeTab === 'trends' && (
+              <TrendsView
+                coil={activeCoil}
+                frame={frame}
+                thresholds={activeThresholds}
+                isDark={isDark}
+                userRole={userRole}
+                userUid={userUid}
+                userEmail={userEmail}
+              />
+            )}
 
-          {activeTab === 'alerts' && (
-            <AlertsView
-              alerts={alerts}
-              coils={mergedCoils}
-              userRole={userRole}
-              userUid={userUid}
-              userEmail={userEmail}
-              onAlertAcknowledged={handleAlertAcknowledged}
-            />
-          )}
+            {activeTab === 'alerts' && (
+              <AlertsView
+                alerts={alerts}
+                coils={mergedCoils}
+                userRole={userRole}
+                userUid={userUid}
+                userEmail={userEmail}
+                onAlertAcknowledged={handleAlertAcknowledged}
+              />
+            )}
 
-          {activeTab === 'settings' && (
-            <SettingsView
-              coil={activeCoil}
-              thresholds={activeThresholds}
-              auditLogs={auditLogs}
-              userRole={userRole}
-              userUid={userUid}
-              userEmail={userEmail}
-              onThresholdsApplied={(updated) => setFrame(updated)}
-            />
-          )}
+            {activeTab === 'settings' && (
+              <SettingsView
+                coil={activeCoil}
+                thresholds={activeThresholds}
+                auditLogs={auditLogs}
+                userRole={userRole}
+                userUid={userUid}
+                userEmail={userEmail}
+                onThresholdsApplied={(updated) => setFrame(updated)}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
     </div>
@@ -352,10 +375,10 @@ function CoilGuardWorkspace() {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <LanguageProvider>
+    <LanguageProvider>
+      <ErrorBoundary>
         <CoilGuardWorkspace />
-      </LanguageProvider>
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </LanguageProvider>
   );
 }

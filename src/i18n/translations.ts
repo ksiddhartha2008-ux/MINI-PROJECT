@@ -103,6 +103,7 @@ export interface TranslationDictionary {
     zSolenoid: string;
     fbgStrain: string;
     coolantDelta: string;
+    ariaPrefix: string;
   };
   live: {
     liveDspSuffix: string;
@@ -268,6 +269,11 @@ export interface TranslationDictionary {
     dismiss: string;
     guest: string;
   };
+  errorBoundary: {
+    title: string;
+    defaultMessage: string;
+    reloadButton: string;
+  };
 }
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
@@ -366,6 +372,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       zSolenoid: 'Z-Axis Solenoid',
       fbgStrain: 'FBG Optical Strain',
       coolantDelta: 'Manifold Coolant ΔT',
+      ariaPrefix: 'Cross-sectional schematic of gradient coil axes and optical strain sensors for',
     },
     live: {
       liveDspSuffix: 'Live DSP',
@@ -531,6 +538,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       dismiss: 'Dismiss',
       guest: 'Guest',
     },
+    errorBoundary: {
+      title: 'Telemetry Workspace Recovery',
+      defaultMessage: 'An unexpected application error occurred.',
+      reloadButton: 'Reload Workspace',
+    },
   },
   hi: {
     brandSubtitle: 'MRI ग्रेडिएंट डायग्नोस्टिक्स',
@@ -627,6 +639,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       zSolenoid: 'Z-अक्ष सोलेनॉइड',
       fbgStrain: 'FBG ऑप्टिकल स्ट्रेन',
       coolantDelta: 'मैनिफोल्ड कूलेंट ΔT',
+      ariaPrefix: 'ग्रेडिएंट कॉइल अक्ष और ऑप्टिकल स्ट्रेन सेंसर का अनुप्रस्थ आरेख',
     },
     live: {
       liveDspSuffix: 'लाइव DSP',
@@ -792,6 +805,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       dismiss: 'बंद करें',
       guest: 'अतिथि',
     },
+    errorBoundary: {
+      title: 'टेलीमेट्री कार्यक्षेत्र पुनर्प्राप्ति',
+      defaultMessage: 'एक अप्रत्याशित एप्लिकेशन त्रुटि हुई।',
+      reloadButton: 'कार्यक्षेत्र पुनः लोड करें',
+    },
   },
   te: {
     brandSubtitle: 'MRI గ్రేడియంట్ డయాగ్నోస్టిక్స్',
@@ -888,6 +906,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       zSolenoid: 'Z-అక్షం సోలెనాయిడ్',
       fbgStrain: 'FBG ఆప్టికల్ స్ట్రెయిన్',
       coolantDelta: 'మానిఫోల్డ్ కూలెంట్ ΔT',
+      ariaPrefix: 'గ్రేడియంట్ కాయిల్ అక్షాలు మరియు ఆప్టికల్ స్ట్రెయిన్ సెన్సార్ల క్రాస్-సెక్షనల్ రేఖాచిత్రం',
     },
     live: {
       liveDspSuffix: 'లైవ్ DSP',
@@ -1053,6 +1072,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       dismiss: 'మూసివేయండి',
       guest: 'అతిథి',
     },
+    errorBoundary: {
+      title: 'టెలిమెట్రీ వర్క్‌స్పేస్ పునరుద్ధరణ',
+      defaultMessage: 'అనుకోని అప్లికేషన్ లోపం సంభవించింది.',
+      reloadButton: 'వర్క్‌స్పేస్ రీలోడ్ చేయండి',
+    },
   },
   ta: {
     brandSubtitle: 'MRI கிரேடியன்ட் கண்டறிதல்',
@@ -1149,6 +1173,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       zSolenoid: 'Z-அச்சு சோலனாய்டு',
       fbgStrain: 'FBG ஒளியியல் திரிபு',
       coolantDelta: 'மேனிபோல்ட் குளிரூட்டி ΔT',
+      ariaPrefix: 'கிரேடியன்ட் சுருள் அச்சுகள் மற்றும் ஒளியியல் திரிபு சென்சார்களின் குறுக்குவெட்டு வரைபடம்',
     },
     live: {
       liveDspSuffix: 'நேரலை DSP',
@@ -1314,6 +1339,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       dismiss: 'மூடு',
       guest: 'விருந்தினர்',
     },
+    errorBoundary: {
+      title: 'டெலிமெட்ரி பணியிட மீட்பு',
+      defaultMessage: 'எதிர்பாராத பயன்பாட்டுப் பிழை ஏற்பட்டது.',
+      reloadButton: 'பணியிடத்தை மீண்டும் ஏற்று',
+    },
   },
   es: {
     brandSubtitle: 'Diagnóstico de Gradiente MRI',
@@ -1410,6 +1440,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       zSolenoid: 'Solenoide Eje Z',
       fbgStrain: 'Deformación Óptica FBG',
       coolantDelta: 'ΔT Refrigerante Colector',
+      ariaPrefix: 'Esquema transversal de ejes de bobina de gradiente y sensores ópticos para',
     },
     live: {
       liveDspSuffix: 'DSP en Vivo',
@@ -1574,6 +1605,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     common: {
       dismiss: 'Cerrar',
       guest: 'Invitado',
+    },
+    errorBoundary: {
+      title: 'Recuperación del Área de Telemetría',
+      defaultMessage: 'Ocurrió un error inesperado en la aplicación.',
+      reloadButton: 'Recargar Área de Trabajo',
     },
   },
 };

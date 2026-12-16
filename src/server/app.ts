@@ -61,6 +61,7 @@ export interface CreateServerOptions {
 interface WsClientMeta {
   coilId: string;
   normalizedMode: boolean;
+  isAlive: boolean;
 }
 
 export async function createCoilGuardServer(options: CreateServerOptions = {}): Promise<{
@@ -131,7 +132,7 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
       subscribers.set(coilId, room);
     }
     room.add(ws);
-    clientMeta.set(ws, { coilId, normalizedMode });
+    clientMeta.set(ws, { coilId, normalizedMode, isAlive: prev?.isAlive ?? true });
   }
 
   function sendFrameToSocket(ws: WebSocket, frame: TelemetryFrame, normalizedMode: boolean) {
@@ -758,6 +759,13 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
 
     attachSocketToRoom(ws, initialCoilId, normalizedMode);
 
+    ws.on('pong', () => {
+      const meta = clientMeta.get(ws);
+      if (meta) {
+        meta.isAlive = true;
+      }
+    });
+
     const initial = engine.getSnapshot(initialCoilId);
     if (initial) {
       sendFrameToSocket(ws, initial, normalizedMode);
@@ -814,6 +822,7 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
 
   let streamTimer: ReturnType<typeof setInterval> | null = null;
   let snapshotTimer: ReturnType<typeof setInterval> | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   if (enableBackgroundTimers) {
     if (!skipFirestore) {
@@ -831,6 +840,23 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
         broadcastCoilFrame(frame.coilId, frame);
       }
     }, 1000);
+
+    // Ping connected WebSocket peers every 30s and terminate unresponsive dead sockets
+    heartbeatTimer = setInterval(() => {
+      for (const client of wss.clients) {
+        const meta = clientMeta.get(client);
+        if (meta && !meta.isAlive) {
+          client.terminate();
+          continue;
+        }
+        if (meta) {
+          meta.isAlive = false;
+        }
+        if (client.readyState === WebSocket.OPEN) {
+          client.ping();
+        }
+      }
+    }, 30_000);
 
     // Persist 1-minute downsampled longitudinal metrics per coil into Firestore
     if (!skipFirestore) {
@@ -863,6 +889,10 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
     if (snapshotTimer) {
       clearInterval(snapshotTimer);
       snapshotTimer = null;
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
     }
   }
 
