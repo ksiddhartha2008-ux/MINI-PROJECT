@@ -7,6 +7,7 @@ import type {
 } from '../shared/schemas';
 import type { LongitudinalPoint } from '../shared/dsp';
 import { CoilAssemblySchematic } from '../components/CoilAssemblySchematic';
+import { AnimatedNumber, FadeShiftBlock, ScrollReveal } from '../components/MotionPrimitives';
 import { SeverityIndicator, formatFaultModeLabel } from '../components/SeverityIndicator';
 import { HealthTrajectoryChart } from '../components/TelemetryCharts';
 import type { NavTab } from '../components/Sidebar';
@@ -45,7 +46,7 @@ export function OverviewView({
   const guidanceText = t.guidance[severity] ?? t.guidance.healthy;
 
   return (
-    <div className="space-y-6">
+    <FadeShiftBlock key={coil.coilId} className="space-y-6">
       {/* Scanner Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
@@ -64,15 +65,15 @@ export function OverviewView({
         <button
           type="button"
           onClick={() => onNavigate('live')}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="btn-tactile group inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <span>{t.overview.inspectLive}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <ArrowRight className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
         </button>
       </div>
 
       {/* Plain-Language Clinical Guidance Strip */}
-      <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg px-4 py-3 flex items-start gap-3 text-xs">
+      <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg px-4 py-3 flex items-start gap-3 text-xs transition-colors duration-200">
         <Info className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
         <div className="space-y-0.5">
           <span className="font-semibold text-slate-900 dark:text-slate-100">
@@ -84,14 +85,16 @@ export function OverviewView({
 
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {t.overview.healthIndexTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {healthIndex.toFixed(3)}
-            </span>
+            <AnimatedNumber
+              value={healthIndex}
+              decimals={3}
+              className="text-2xl font-semibold font-mono text-slate-900 dark:text-slate-100"
+            />
             <span className="text-xs font-mono text-slate-400">/ 1.000</span>
           </div>
           <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -100,14 +103,16 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {t.overview.residualTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {ewmaResidual.toFixed(3)}
-            </span>
+            <AnimatedNumber
+              value={ewmaResidual}
+              decimals={3}
+              className="text-2xl font-semibold font-mono text-slate-900 dark:text-slate-100"
+            />
             <span className="text-xs font-mono text-slate-400">MSE</span>
           </div>
           <div className="mt-1.5 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
@@ -116,14 +121,16 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {t.overview.peakAccelTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {peakAccel.toFixed(2)}
-            </span>
+            <AnimatedNumber
+              value={peakAccel}
+              decimals={2}
+              className="text-2xl font-semibold font-mono text-slate-900 dark:text-slate-100"
+            />
             <span className="text-xs font-mono text-slate-400">m/s²</span>
           </div>
           <div className="mt-1.5 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
@@ -131,14 +138,17 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {t.overview.coolantAlertsTitle}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              +{coolantDeltaC.toFixed(2)}
-            </span>
+            <AnimatedNumber
+              value={coolantDeltaC}
+              decimals={2}
+              prefix="+"
+              className="text-2xl font-semibold font-mono text-slate-900 dark:text-slate-100"
+            />
             <span className="text-xs font-mono text-slate-400">°C</span>
           </div>
           <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
@@ -151,8 +161,8 @@ export function OverviewView({
       </div>
 
       {/* Main Focal Chart + Lorentz Schematic Split */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
-        <div className="xl:col-span-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 flex flex-col justify-between">
+      <ScrollReveal delay={0.04} className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
+        <div className="card-interactive xl:col-span-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-4 mb-4">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -165,7 +175,7 @@ export function OverviewView({
             <button
               type="button"
               onClick={() => onNavigate('trends')}
-              className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
+              className="btn-tactile text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
             >
               {t.overview.fullHistory}
             </button>
@@ -186,10 +196,13 @@ export function OverviewView({
             coolantDeltaC={coolantDeltaC}
           />
         </div>
-      </div>
+      </ScrollReveal>
 
       {/* Active Alert Triage Summary */}
-      <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
+      <ScrollReveal
+        delay={0.08}
+        className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+      >
         <div className="flex items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-500" />
@@ -200,7 +213,7 @@ export function OverviewView({
           <button
             type="button"
             onClick={() => onNavigate('alerts')}
-            className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
+            className="btn-tactile text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
           >
             {t.overview.openAlertCenter}
           </button>
@@ -253,7 +266,7 @@ export function OverviewView({
             </table>
           </div>
         )}
-      </div>
-    </div>
+      </ScrollReveal>
+    </FadeShiftBlock>
   );
 }

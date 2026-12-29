@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Save, Search, ShieldCheck, Users } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   ThresholdInputSchema,
@@ -14,6 +15,11 @@ import {
   fetchAllUsersForAdmin,
   type AppUserProfile,
 } from '../lib/firestore-service';
+import {
+  EASE_CALIBRATED,
+  FadeShiftBlock,
+  ScrollReveal,
+} from '../components/MotionPrimitives';
 
 interface SettingsViewProps {
   coil: CoilAssetRecord;
@@ -140,7 +146,7 @@ export function SettingsView({
   }
 
   return (
-    <div className="space-y-6">
+    <FadeShiftBlock key={coil.coilId} className="space-y-6">
       <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
         <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
           {t.settings.title}
@@ -152,7 +158,7 @@ export function SettingsView({
         {/* Threshold Configuration Form */}
         <form
           onSubmit={handleSaveThresholds}
-          className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4"
+          className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -257,15 +263,37 @@ export function SettingsView({
             </div>
           </div>
 
-          {formError && <p className="text-xs text-rose-600 dark:text-rose-400">{formError}</p>}
-          {formSuccess && (
-            <p className="text-xs text-emerald-600 dark:text-emerald-400">{formSuccess}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {formError && (
+              <motion.p
+                key="settings-err"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+                className="text-xs text-rose-600 dark:text-rose-400"
+              >
+                {formError}
+              </motion.p>
+            )}
+            {formSuccess && (
+              <motion.p
+                key="settings-ok"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+                className="text-xs text-emerald-600 dark:text-emerald-400"
+              >
+                {formSuccess}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50"
+            className="btn-tactile inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             <span>{saving ? t.settings.saving : t.settings.saveThresholds}</span>
@@ -273,7 +301,7 @@ export function SettingsView({
         </form>
 
         {/* RBAC Role Governance */}
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-cyan-500" />
@@ -298,9 +326,20 @@ export function SettingsView({
             </p>
           ) : (
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {roleMsg && (
-                <p className="text-xs text-emerald-600 dark:text-emerald-400">{roleMsg}</p>
-              )}
+              <AnimatePresence initial={false}>
+                {roleMsg && (
+                  <motion.p
+                    key="role-msg"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+                    className="text-xs text-emerald-600 dark:text-emerald-400"
+                  >
+                    {roleMsg}
+                  </motion.p>
+                )}
+              </AnimatePresence>
               {users.map((u) => (
                 <div
                   key={u.uid}
@@ -335,7 +374,10 @@ export function SettingsView({
       </div>
 
       {/* Immutable Engineering Audit Log */}
-      <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
+      <ScrollReveal
+        delay={0.05}
+        className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             {t.settings.auditTitle}
@@ -347,6 +389,7 @@ export function SettingsView({
             </label>
             <input
               id="audit-search-input"
+              data-shortcut-search="true"
               type="search"
               value={auditSearch}
               onChange={(e) => setAuditSearch(e.target.value)}
@@ -373,7 +416,10 @@ export function SettingsView({
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {filteredLogs.map((log) => (
-                  <tr key={log.logId}>
+                  <tr
+                    key={log.logId}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                  >
                     <td className="py-2 pr-4 font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                       {(log.createdAtIso || '').replace('T', ' ').slice(0, 19)}
                     </td>
@@ -393,7 +439,7 @@ export function SettingsView({
             </table>
           </div>
         )}
-      </div>
-    </div>
+      </ScrollReveal>
+    </FadeShiftBlock>
   );
 }

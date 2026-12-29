@@ -102,6 +102,12 @@ test(
       });
 
       const unauthDb = testEnv.unauthenticatedContext().firestore();
+      const externalDb = testEnv
+        .authenticatedContext('external-user', {
+          email: 'stranger@example.com',
+          email_verified: true,
+        })
+        .firestore();
       const viewerDb = testEnv
         .authenticatedContext('viewer-1', { email: 'viewer@hospital.org', email_verified: true })
         .firestore();
@@ -118,8 +124,10 @@ test(
         })
         .firestore();
 
-      // 1. Unauthenticated denied everywhere
+      // 1. Unauthenticated and unregistered external users denied fleet reads
       await assertFails(getDoc(doc(unauthDb, 'coilAssets', 'bay-01-3t-neuro')));
+      await assertFails(getDoc(doc(externalDb, 'coilAssets', 'bay-01-3t-neuro')));
+      await assertFails(getDocs(query(collection(externalDb, 'faultAlerts'), limit(20))));
 
       // 2. Viewer can get & list fleet coilAssets/thresholdConfigs/faultAlerts, cannot write thresholdConfigs or read/list auditLogs
       await assertSucceeds(getDoc(doc(viewerDb, 'coilAssets', 'bay-01-3t-neuro')));

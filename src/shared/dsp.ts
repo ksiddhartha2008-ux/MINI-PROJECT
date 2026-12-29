@@ -5,6 +5,15 @@ import type {
   SpectrumBin,
   WaveformPoint,
 } from './schemas';
+import {
+  CANONICAL_ACCELERATION_UNIT,
+  DEFAULT_SAMPLE_RATE_HZ,
+  DEFAULT_WINDOW_SIZE,
+  type CanonicalAccelerationUnit,
+  type TelemetrySource,
+  type TelemetryWindow,
+  type TriAxialSamples,
+} from './telemetry';
 
 export interface ThresholdBounds {
   earlyDegradation: number;
@@ -35,6 +44,18 @@ export interface WindowAnalysisResult {
   coolantDeltaC: number;
   fbgStrainMicro: number;
   acousticDb: number;
+  sampleRateHz?: number;
+  sampleCount?: number;
+  unit?: CanonicalAccelerationUnit;
+  source?: TelemetrySource;
+  singleAxisOnly?: boolean;
+  samples?: TriAxialSamples;
+}
+
+function nextPowerOf2(n: number): number {
+  let p = 1;
+  while (p < n) p <<= 1;
+  return p;
 }
 
 export function clamp(val: number, min: number, max: number): number {
@@ -179,15 +200,15 @@ export function downsampleSpectrumPeakPreserving(
 
 export function computeFullResolutionHannFft(
   samples: number[],
-  sampleRateHz = 20000,
+  sampleRateHz = DEFAULT_SAMPLE_RATE_HZ,
   baselineSamples?: number[]
 ): SpectrumBin[] {
-  const fftSize = 1024;
-  const activeLen = Math.min(samples.length, fftSize);
+  const activeLen = samples.length;
+  const fftSize = Math.max(256, Math.min(4096, nextPowerOf2(Math.max(activeLen, 1))));
   const slice = samples.slice(0, fftSize);
   while (slice.length < fftSize) slice.push(0);
 
-  const mags = radix2FftMagnitude(slice, activeLen);
+  const mags = radix2FftMagnitude(slice, Math.min(activeLen, fftSize));
   let baseMags: number[] | null = null;
   if (baselineSamples && baselineSamples.length > 0) {
     const baseLen = Math.min(baselineSamples.length, fftSize);
@@ -221,7 +242,7 @@ export function computeFullResolutionHannFft(
 
 export function computeHannFftSpectrum(
   samples: number[],
-  sampleRateHz = 20000,
+  sampleRateHz = DEFAULT_SAMPLE_RATE_HZ,
   baselineSamples?: number[],
   maxChartBins = 128
 ): SpectrumBin[] {
@@ -326,8 +347,8 @@ export function classifySeverity(
 }
 
 export function synthesizeGradientCoilWindow(params: SynthWindowParams): WindowAnalysisResult {
-  const sampleRateHz = params.sampleRateHz ?? 20000;
-  const totalSamples = params.windowSamples ?? 1024;
+  const sampleRateHz = params.sampleRateHz ?? DEFAULT_SAMPLE_RATE_HZ;
+  const totalSamples = params.windowSamples ?? DEFAULT_WINDOW_SIZE;
   const rng = createSeededRng(`${params.coilId}-${params.tick}-${params.faultMode}`);
   const b0Scale = params.fieldStrengthTesla / 3.0;
   const intensity = clamp(params.intensity, 0, 1);
@@ -458,35 +479,43 @@ export function synthesizeGradientCoilWindow(params: SynthWindowParams): WindowA
     coolantDeltaC: Number((2.1 + b0Scale * 0.7 + coolantBoost).toFixed(2)),
     fbgStrainMicro: Number((185 + b0Scale * 65 + strainBoost).toFixed(1)),
     acousticDb: Number((64.2 + b0Scale * 3.5 + intensity * 21.4).toFixed(1)),
+    sampleRateHz,
+    sampleCount: totalSamples,
+    unit: CANONICAL_ACCELERATION_UNIT,
+    source: 'simulation',
+    singleAxisOnly: false,
+    samples: { x: rawX, y: rawY, z: rawZ },
   };
 }
 
-export function analyzeCustomSignalWindow(
-  samples: number[],
-  sampleRateHz = 20000
-): WindowAnalysisResult {
-  const padded = samples.slice(0, 1024);
-  while (padded.length < 1024) padded.push(padded[padded.length % Math.max(samples.length, 1)] ?? 0);
-
-  const healthyRef = padded.map((_, i) => {
-    const t = i / sampleRateHz;
+/**
+ * Analyzes a validated canonical tri-axial TelemetryWindow without fabricating or duplicating axes.
+ */
+export function analyzeCanonicalTelemetryWindow(window: TelemetryWindow): WindowAnalysisResult {
+  const { x, y, z } = window.samples;
+  const healthyRef = x.map((_, i) => {
+    const t = i / window.sampleRateHz;
     return 1.85 * Math.sin(2 * Math.PI * 600 * t) + 0.72 * Math.sin(2 * Math.PI * 1200 * t);
   });
 
-  const tcn = evaluateTcnAeResidual(padded, padded, padded, healthyRef);
-  const fftSpectrum = computeHannFftSpectrum(padded, sampleRateHz, healthyRef);
-  const rms = Number(computeRms(padded).toFixed(3));
-  const peak = Number(computePeakAbs(padded).toFixed(3));
+  const tcn = evaluateTcnAeResidual(x, y, z, healthyRef);
+  const fftSpectrum = computeHannFftSpectrum(x, window.sampleRateHz, healthyRef);
+  const rmsX = Number(computeRms(x).toFixed(3));
+  const rmsY = Number(computeRms(y).toFixed(3));
+  const rmsZ = Number(computeRms(z).toFixed(3));
+  const peakAccel = Number(
+    Math.max(computePeakAbs(x), computePeakAbs(y), computePeakAbs(z)).toFixed(3)
+  );
 
-  const step = Math.max(1, Math.floor(padded.length / 96));
+  const step = Math.max(1, Math.floor(window.sampleCount / 96));
   const waveform: WaveformPoint[] = [];
-  for (let i = 0; i < padded.length; i += step) {
+  for (let i = 0; i < window.sampleCount; i += step) {
     waveform.push({
       sampleIndex: i,
-      timeMs: Number(((i / sampleRateHz) * 1000).toFixed(2)),
-      x: Number(padded[i].toFixed(3)),
-      y: Number((padded[i] * 0.88).toFixed(3)),
-      z: Number((padded[i] * 0.74).toFixed(3)),
+      timeMs: Number(((i / window.sampleRateHz) * 1000).toFixed(2)),
+      x: Number(x[i].toFixed(3)),
+      y: Number(y[i].toFixed(3)),
+      z: Number(z[i].toFixed(3)),
       reconstructed: tcn.reconstructed[i],
       residual: tcn.pointwiseResidual[i],
     });
@@ -497,13 +526,107 @@ export function analyzeCustomSignalWindow(
     fftSpectrum,
     rawResidual: tcn.rawResidual,
     latentDistance: tcn.latentDistance,
-    rmsX: rms,
-    rmsY: Number((rms * 0.88).toFixed(3)),
-    rmsZ: Number((rms * 0.74).toFixed(3)),
-    peakAccel: peak,
+    rmsX,
+    rmsY,
+    rmsZ,
+    peakAccel,
     coolantDeltaC: Number((2.4 + tcn.rawResidual * 3.1).toFixed(2)),
     fbgStrainMicro: Number((210 + tcn.rawResidual * 190).toFixed(1)),
     acousticDb: Number((66.0 + tcn.rawResidual * 14.5).toFixed(1)),
+    sampleRateHz: window.sampleRateHz,
+    sampleCount: window.sampleCount,
+    unit: window.unit,
+    source: window.source,
+    singleAxisOnly: false,
+    samples: { x: [...x], y: [...y], z: [...z] },
+  };
+}
+
+/**
+ * Legacy single-axis analysis helper. Explicitly marks singleAxisOnly=true and leaves Y/Z zeroed
+ * instead of fabricating scaled copies of X.
+ */
+export function analyzeCustomSignalWindow(
+  samples: number[],
+  sampleRateHz = DEFAULT_SAMPLE_RATE_HZ
+): WindowAnalysisResult {
+  const signalLen = Math.max(64, Math.min(2048, samples.length));
+  const targetLen = samples.length >= 64 ? signalLen : nextPowerOf2(Math.max(samples.length, 64));
+  const xSamples = samples.slice(0, targetLen);
+  while (xSamples.length < targetLen) {
+    xSamples.push(0);
+  }
+  const zeroAxis = new Array<number>(targetLen).fill(0);
+
+  const healthyRef = xSamples.map((_, i) => {
+    const t = i / sampleRateHz;
+    return 1.85 * Math.sin(2 * Math.PI * 600 * t) + 0.72 * Math.sin(2 * Math.PI * 1200 * t);
+  });
+
+  // Evaluate residual strictly on the single supplied axis vs baseline template
+  const rmsX = Number(computeRms(xSamples).toFixed(3));
+  const peak = Number(computePeakAbs(xSamples).toFixed(3));
+  const rmsBase = Math.max(computeRms(healthyRef), 0.5);
+  const normX = robustNormalizeWindow(xSamples);
+  const normBase = robustNormalizeWindow(healthyRef);
+
+  const reconstructed: number[] = new Array(targetLen);
+  const pointwiseResidual: number[] = new Array(targetLen);
+  let errSum = 0;
+  let maxSpike = 0;
+
+  for (let i = 0; i < targetLen; i++) {
+    const prevIdx = i > 0 ? i - 1 : i;
+    const nextIdx = i + 1 < targetLen ? i + 1 : i;
+    const smoothX = 0.25 * xSamples[prevIdx] + 0.5 * xSamples[i] + 0.25 * xSamples[nextIdx];
+    const reconX = 0.65 * healthyRef[i] + 0.35 * smoothX;
+    reconstructed[i] = Number(reconX.toFixed(4));
+    const err = Math.abs(xSamples[i] - reconX) / rmsBase + Math.abs(normX[i] - normBase[i]) * 0.08;
+    pointwiseResidual[i] = Number(err.toFixed(4));
+    errSum += err;
+    if (err > maxSpike) maxSpike = err;
+  }
+
+  const energyRatio = Math.max(0, rmsX / rmsBase - 1);
+  const rawResidual = clamp(
+    Number(((errSum / targetLen) * 0.62 + energyRatio * 0.45 + maxSpike * 0.24).toFixed(4)),
+    0.06,
+    2.5
+  );
+  const latentDistance = Number((rawResidual * 2.35 + energyRatio * 1.15).toFixed(3));
+  const fftSpectrum = computeHannFftSpectrum(xSamples, sampleRateHz, healthyRef);
+
+  const step = Math.max(1, Math.floor(targetLen / 96));
+  const waveform: WaveformPoint[] = [];
+  for (let i = 0; i < targetLen; i += step) {
+    waveform.push({
+      sampleIndex: i,
+      timeMs: Number(((i / sampleRateHz) * 1000).toFixed(2)),
+      x: Number(xSamples[i].toFixed(3)),
+      y: zeroAxis[i],
+      z: zeroAxis[i],
+      reconstructed: reconstructed[i],
+      residual: pointwiseResidual[i],
+    });
+  }
+
+  return {
+    waveform,
+    fftSpectrum,
+    rawResidual,
+    latentDistance,
+    rmsX,
+    rmsY: 0,
+    rmsZ: 0,
+    peakAccel: peak,
+    coolantDeltaC: Number((2.4 + rawResidual * 3.1).toFixed(2)),
+    fbgStrainMicro: Number((210 + rawResidual * 190).toFixed(1)),
+    acousticDb: Number((66.0 + rawResidual * 14.5).toFixed(1)),
+    sampleRateHz,
+    sampleCount: targetLen,
+    unit: CANONICAL_ACCELERATION_UNIT,
+    source: 'dataset_replay',
+    singleAxisOnly: true,
   };
 }
 

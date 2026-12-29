@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   SEED_ALERTS,
   SEED_AUDIT_LOGS,
@@ -30,6 +31,7 @@ import {
 } from './lib/api-client';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { EASE_CALIBRATED, ScrollToTopButton } from './components/MotionPrimitives';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OverviewView } from './views/OverviewView';
@@ -74,6 +76,60 @@ function CoilGuardWorkspace() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
+
+  // Smooth scroll to top when switching tabs
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeTab]);
+
+  // Global keyboard shortcuts: 1-5 switch views, Space pauses/resumes live stream, / focuses search
+  useEffect(() => {
+    const TAB_KEYS: Record<string, NavTab> = {
+      '1': 'overview',
+      '2': 'live',
+      '3': 'trends',
+      '4': 'alerts',
+      '5': 'settings',
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isEditing =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+      if (isEditing) return;
+
+      const mappedTab = TAB_KEYS[event.key];
+      if (mappedTab) {
+        event.preventDefault();
+        setActiveTab(mappedTab);
+        return;
+      }
+
+      if (event.key === ' ' && activeTab === 'live') {
+        event.preventDefault();
+        setStreamPaused((p) => !p);
+        return;
+      }
+
+      if (event.key === '/' && (activeTab === 'alerts' || activeTab === 'settings')) {
+        const searchEl = document.querySelector<HTMLInputElement>(
+          'input[type="search"], input[data-shortcut-search="true"]'
+        );
+        if (searchEl) {
+          event.preventDefault();
+          searchEl.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeTab]);
 
   useEffect(() => {
     let active = true;
@@ -133,20 +189,26 @@ function CoilGuardWorkspace() {
     const unsubThresholds = subscribeThresholdConfigs((map) => {
       if (Object.keys(map).length > 0) setThresholdsMap((prev) => ({ ...prev, ...map }));
     });
-    const unsubLogs =
-      userRole === 'engineer' || userRole === 'admin'
-        ? subscribeAuditLogs((logs) => {
-            if (logs.length > 0) setAuditLogs(logs);
-          })
-        : () => {};
 
     return () => {
       unsubCoils();
       unsubAlerts();
       unsubThresholds();
+    };
+  }, [authReady, userUid]);
+
+  // Only stream auditLogs when an engineer/admin opens the Settings tab
+  useEffect(() => {
+    if (!authReady || !userUid || activeTab !== 'settings') return;
+    if (userRole !== 'engineer' && userRole !== 'admin') return;
+
+    const unsubLogs = subscribeAuditLogs((logs) => {
+      if (logs.length > 0) setAuditLogs(logs);
+    });
+    return () => {
       unsubLogs();
     };
-  }, [authReady, userUid, userRole]);
+  }, [authReady, userUid, userRole, activeTab]);
 
   const { frame, connected, error: wsError, setFrame } = useTelemetryWebSocket(
     selectedCoilId,
@@ -245,131 +307,164 @@ function CoilGuardWorkspace() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-[#07090E] text-slate-900 dark:text-slate-100">
-      <Sidebar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        coils={mergedCoils}
-        selectedCoilId={activeCoil.coilId}
-        onSelectCoil={setSelectedCoilId}
-        openAlertCount={openAlertCount}
-        mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
-        userRole={userRole}
-        userEmail={userEmail}
-      />
-
-      <div className="flex-1 flex flex-col min-w-0">
-        <TopBar
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen flex bg-slate-50 dark:bg-[#07090E] text-slate-900 dark:text-slate-100 transition-colors duration-200">
+        <Sidebar
           activeTab={activeTab}
+          onSelectTab={setActiveTab}
           coils={mergedCoils}
           selectedCoilId={activeCoil.coilId}
           onSelectCoil={setSelectedCoilId}
-          wsConnected={connected}
-          authenticated={Boolean(userUid)}
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((d) => !d)}
-          onOpenMobileNav={() => setMobileNavOpen(true)}
-          userEmail={userEmail}
+          openAlertCount={openAlertCount}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
           userRole={userRole}
-          onSignIn={handleSignIn}
-          onSignOut={handleSignOut}
-          authBusy={authBusy}
+          userEmail={userEmail}
         />
 
-        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4">
-          {authError && (
-            <div className="border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs rounded-md px-4 py-2.5 flex items-center justify-between gap-4">
-              <span>{authError}</span>
-              <button
-                type="button"
-                onClick={() => setAuthError(null)}
-                className="underline shrink-0"
-              >
-                {t.common.dismiss}
-              </button>
-            </div>
-          )}
+        <div className="flex-1 flex flex-col min-w-0">
+          <TopBar
+            activeTab={activeTab}
+            coils={mergedCoils}
+            selectedCoilId={activeCoil.coilId}
+            onSelectCoil={setSelectedCoilId}
+            wsConnected={connected}
+            authenticated={Boolean(userUid)}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((d) => !d)}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+            userEmail={userEmail}
+            userRole={userRole}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            authBusy={authBusy}
+          />
 
-          {wsError && !connected && (
-            <div className="border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs rounded-md px-4 py-2">
-              {wsError}
-            </div>
-          )}
+          <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4">
+            <AnimatePresence initial={false}>
+              {authError && (
+                <motion.div
+                  key="auth-error"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2, ease: EASE_CALIBRATED }}
+                  className="border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs rounded-md px-4 py-2.5 flex items-center justify-between gap-4"
+                >
+                  <span>{authError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAuthError(null)}
+                    className="btn-tactile underline shrink-0"
+                  >
+                    {t.common.dismiss}
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          <Suspense
-            fallback={
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" aria-busy="true">
-                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-                <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-              </div>
-            }
-          >
-            {activeTab === 'overview' && (
-              <OverviewView
-                coil={activeCoil}
-                frame={frame}
-                history={overviewHistory}
-                alerts={alerts}
-                isDark={isDark}
-                onNavigate={setActiveTab}
-              />
-            )}
+            <AnimatePresence initial={false}>
+              {wsError && !connected && (
+                <motion.div
+                  key="ws-error"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2, ease: EASE_CALIBRATED }}
+                  className="border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs rounded-md px-4 py-2"
+                >
+                  {wsError}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            {activeTab === 'live' && (
-              <LiveMonitoringView
-                coil={activeCoil}
-                frame={frame}
-                paused={streamPaused}
-                onTogglePause={() => setStreamPaused((p) => !p)}
-                onFrameUpdated={(updated) => setFrame(updated)}
-                isDark={isDark}
-                userRole={userRole}
-                userUid={userUid}
-                userEmail={userEmail}
-              />
-            )}
+            <Suspense
+              fallback={
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" aria-busy="true">
+                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                </div>
+              }
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EASE_CALIBRATED }}
+                  className="w-full"
+                >
+                  {activeTab === 'overview' && (
+                    <OverviewView
+                      coil={activeCoil}
+                      frame={frame}
+                      history={overviewHistory}
+                      alerts={alerts}
+                      isDark={isDark}
+                      onNavigate={setActiveTab}
+                    />
+                  )}
 
-            {activeTab === 'trends' && (
-              <TrendsView
-                coil={activeCoil}
-                frame={frame}
-                thresholds={activeThresholds}
-                isDark={isDark}
-                userRole={userRole}
-                userUid={userUid}
-                userEmail={userEmail}
-              />
-            )}
+                  {activeTab === 'live' && (
+                    <LiveMonitoringView
+                      coil={activeCoil}
+                      frame={frame}
+                      paused={streamPaused}
+                      onTogglePause={() => setStreamPaused((p) => !p)}
+                      onFrameUpdated={(updated) => setFrame(updated)}
+                      isDark={isDark}
+                      userRole={userRole}
+                      userUid={userUid}
+                      userEmail={userEmail}
+                    />
+                  )}
 
-            {activeTab === 'alerts' && (
-              <AlertsView
-                alerts={alerts}
-                coils={mergedCoils}
-                userRole={userRole}
-                userUid={userUid}
-                userEmail={userEmail}
-                onAlertAcknowledged={handleAlertAcknowledged}
-              />
-            )}
+                  {activeTab === 'trends' && (
+                    <TrendsView
+                      coil={activeCoil}
+                      frame={frame}
+                      thresholds={activeThresholds}
+                      isDark={isDark}
+                      userRole={userRole}
+                      userUid={userUid}
+                      userEmail={userEmail}
+                    />
+                  )}
 
-            {activeTab === 'settings' && (
-              <SettingsView
-                coil={activeCoil}
-                thresholds={activeThresholds}
-                auditLogs={auditLogs}
-                userRole={userRole}
-                userUid={userUid}
-                userEmail={userEmail}
-                onThresholdsApplied={(updated) => setFrame(updated)}
-              />
-            )}
-          </Suspense>
-        </main>
+                  {activeTab === 'alerts' && (
+                    <AlertsView
+                      alerts={alerts}
+                      coils={mergedCoils}
+                      userRole={userRole}
+                      userUid={userUid}
+                      userEmail={userEmail}
+                      onAlertAcknowledged={handleAlertAcknowledged}
+                    />
+                  )}
+
+                  {activeTab === 'settings' && (
+                    <SettingsView
+                      coil={activeCoil}
+                      thresholds={activeThresholds}
+                      auditLogs={auditLogs}
+                      userRole={userRole}
+                      userUid={userUid}
+                      userEmail={userEmail}
+                      onThresholdsApplied={(updated) => setFrame(updated)}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </Suspense>
+          </main>
+        </div>
+
+        <ScrollToTopButton />
       </div>
-    </div>
+    </MotionConfig>
   );
 }
 

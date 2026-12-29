@@ -40,7 +40,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
 
   return (
     <div
-      className="flex flex-col justify-between h-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+      className="card-interactive flex flex-col justify-between h-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
       data-testid="coil-schematic"
     >
       <div className="flex items-start justify-between gap-4 mb-3">
@@ -92,6 +92,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
             stroke={zColor}
             strokeWidth="3"
             strokeOpacity="0.85"
+            className="transition-[stroke] duration-300"
           />
 
           {/* X-axis Golay saddle arcs */}
@@ -101,6 +102,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
             stroke={xColor}
             strokeWidth="3.5"
             strokeLinecap="round"
+            className="transition-[stroke] duration-300"
           />
           <path
             d="M 96 142 A 56 56 0 0 0 184 142"
@@ -108,6 +110,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
             stroke={xColor}
             strokeWidth="3.5"
             strokeLinecap="round"
+            className="transition-[stroke] duration-300"
           />
 
           {/* Y-axis saddle arcs */}
@@ -117,6 +120,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
             stroke={yColor}
             strokeWidth="3.5"
             strokeLinecap="round"
+            className="transition-[stroke] duration-300"
           />
           <path
             d="M 188 78 A 52 52 0 0 1 188 132"
@@ -124,6 +128,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
             stroke={yColor}
             strokeWidth="3.5"
             strokeLinecap="round"
+            className="transition-[stroke] duration-300"
           />
 
           {/* Patient bore center */}
@@ -153,43 +158,43 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
           </text>
 
           {/* FBG Optical Sensor Nodes */}
-          <circle cx="140" cy="45" r="4" fill={xColor} />
-          <circle cx="200" cy="105" r="4" fill={yColor} />
-          <circle cx="140" cy="165" r="4" fill={zColor} />
+          <circle cx="140" cy="45" r="4" fill={xColor} className="transition-[fill] duration-300" />
+          <circle cx="200" cy="105" r="4" fill={yColor} className="transition-[fill] duration-300" />
+          <circle cx="140" cy="165" r="4" fill={zColor} className="transition-[fill] duration-300" />
 
           {/* Right telemetry callout column */}
-          <line x1="202" y1="54" x2="238" y2="54" stroke={xColor} strokeWidth="1" />
+          <line x1="202" y1="54" x2="238" y2="54" stroke={xColor} strokeWidth="1" className="transition-[stroke] duration-300" />
           <text x="244" y="51" className="fill-slate-500 dark:fill-slate-400 text-[10px]">
             {t.schematic.xSaddle}
           </text>
           <text
             x="244"
             y="65"
-            className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono font-semibold"
+            className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono font-semibold tabular-nums"
           >
             {rmsX.toFixed(2)} m/s²
           </text>
 
-          <line x1="204" y1="105" x2="238" y2="105" stroke={yColor} strokeWidth="1" />
+          <line x1="204" y1="105" x2="238" y2="105" stroke={yColor} strokeWidth="1" className="transition-[stroke] duration-300" />
           <text x="244" y="102" className="fill-slate-500 dark:fill-slate-400 text-[10px]">
             {t.schematic.ySaddle}
           </text>
           <text
             x="244"
             y="116"
-            className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono font-semibold"
+            className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono font-semibold tabular-nums"
           >
             {rmsY.toFixed(2)} m/s²
           </text>
 
-          <line x1="202" y1="156" x2="238" y2="156" stroke={zColor} strokeWidth="1" />
+          <line x1="202" y1="156" x2="238" y2="156" stroke={zColor} strokeWidth="1" className="transition-[stroke] duration-300" />
           <text x="244" y="153" className="fill-slate-500 dark:fill-slate-400 text-[10px]">
             {t.schematic.zSolenoid}
           </text>
           <text
             x="244"
             y="167"
-            className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono font-semibold"
+            className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono font-semibold tabular-nums"
           >
             {rmsZ.toFixed(2)} m/s²
           </text>

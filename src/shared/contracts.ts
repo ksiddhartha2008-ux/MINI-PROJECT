@@ -13,6 +13,8 @@ import type {
   VibrationReading,
 } from './schemas';
 
+import { DISPLAY_ACCELERATION_UNIT } from './telemetry';
+
 export interface SeverityMetaInput {
   sinceIso?: string;
   trend?: SeverityTrend;
@@ -22,9 +24,9 @@ export interface SeverityMetaInput {
 
 export function buildCoilChannels(coilId: string): SensorChannel[] {
   return [
-    { id: `${coilId}:ch-x`, label: 'X-Axis', unit: 'm/s²' },
-    { id: `${coilId}:ch-y`, label: 'Y-Axis', unit: 'm/s²' },
-    { id: `${coilId}:ch-z`, label: 'Z-Axis', unit: 'm/s²' },
+    { id: `${coilId}:ch-x`, label: 'X-Axis', unit: DISPLAY_ACCELERATION_UNIT },
+    { id: `${coilId}:ch-y`, label: 'Y-Axis', unit: DISPLAY_ACCELERATION_UNIT },
+    { id: `${coilId}:ch-z`, label: 'Z-Axis', unit: DISPLAY_ACCELERATION_UNIT },
   ];
 }
 

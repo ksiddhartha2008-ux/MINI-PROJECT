@@ -9,6 +9,7 @@ import {
   type SeverityMetaInput,
 } from '../shared/contracts';
 import {
+  analyzeCanonicalTelemetryWindow,
   analyzeCustomSignalWindow,
   classifySeverity,
   computeHannFftSpectrum,
@@ -17,6 +18,14 @@ import {
   synthesizeGradientCoilWindow,
   updateEwmaHealthIndex,
 } from '../shared/dsp';
+import {
+  DEFAULT_SAMPLE_RATE_HZ,
+  TelemetryWindowSchema,
+  assertIndependentTriAxialSamples,
+  createTelemetryWindow,
+  type SupportedWindowSize,
+  type TelemetryWindow,
+} from '../shared/telemetry';
 import type {
   AlertFaultMode,
   AnomalyAlert,
@@ -66,9 +75,10 @@ interface InternalCoilState {
     moderate: number;
     critical: number;
     ewmaLambda: number;
-    windowSamples: 512 | 1024 | 2048;
+    windowSamples: SupportedWindowSize;
   };
   latestFrame: TelemetryFrame | null;
+  latestCanonicalWindow: TelemetryWindow | null;
   severitySinceIso: string;
   lastSeverity: SeverityStage;
   trend: SeverityTrend;
@@ -81,9 +91,11 @@ export class CoilTelemetryEngine {
   private coils = new Map<string, InternalCoilState>();
   private alerts: FaultAlertRecord[] = SEED_ALERTS.map((a) => ({ ...a }));
   private alertListener: ((alert: TriggeredFaultAlert) => void) | null = null;
+  private readonly sessionId: string;
 
   constructor(emitInitialAlerts = false) {
     const nowMs = Date.now();
+    this.sessionId = `sess-${nowMs}`;
     for (const seed of SEED_COILS) {
       const thresh = SEED_THRESHOLDS[seed.coilId] ?? SEED_THRESHOLDS['bay-01-3t-neuro'];
       const initialFault: FaultMode =
@@ -122,6 +134,7 @@ export class CoilTelemetryEngine {
           windowSamples: thresh.windowSamples,
         },
         latestFrame: null,
+        latestCanonicalWindow: null,
         severitySinceIso: new Date(nowMs).toISOString(),
         lastSeverity: seed.status,
         trend: 'stable',
@@ -175,6 +188,7 @@ export class CoilTelemetryEngine {
             windowSamples: fallbackThresh.windowSamples,
           },
           latestFrame: null,
+          latestCanonicalWindow: null,
           severitySinceIso: new Date().toISOString(),
           lastSeverity: coil.status,
           trend: 'stable',
@@ -314,6 +328,15 @@ export class CoilTelemetryEngine {
     return state.latestFrame;
   }
 
+  public getCanonicalWindow(coilId: string): TelemetryWindow | null {
+    const state = this.coils.get(coilId);
+    if (!state) return null;
+    if (!state.latestCanonicalWindow) {
+      this.computeNextFrame(coilId);
+    }
+    return state.latestCanonicalWindow;
+  }
+
   private evaluateAlertHysteresis(
     state: InternalCoilState,
     frame: TelemetryFrame,
@@ -359,6 +382,8 @@ export class CoilTelemetryEngine {
     if (!state) return null;
 
     state.tick += 1;
+    const frameIso = new Date(nowMs).toISOString();
+    const configuredWindowSamples = state.thresholds.windowSamples;
     const analysis = synthesizeGradientCoilWindow({
       coilId,
       fieldStrengthTesla: state.asset.fieldStrengthTesla,
@@ -366,8 +391,25 @@ export class CoilTelemetryEngine {
       axis: state.activeAxis,
       intensity: state.faultIntensity,
       tick: state.tick,
-      sampleRateHz: 20000,
-      windowSamples: Math.min(state.thresholds.windowSamples, 1024),
+      sampleRateHz: DEFAULT_SAMPLE_RATE_HZ,
+      windowSamples: configuredWindowSamples,
+    });
+
+    if (!analysis.samples) {
+      throw new Error(`Simulator failed to emit raw tri-axial samples for coil ${coilId}`);
+    }
+
+    const canonicalWindow = createTelemetryWindow({
+      windowId: `win-${coilId}-${state.tick}-${nowMs}`,
+      deviceId: coilId,
+      sensorId: `${coilId}:accel-xyz`,
+      sessionId: this.sessionId,
+      timestamp: frameIso,
+      sampleRateHz: DEFAULT_SAMPLE_RATE_HZ,
+      source: 'simulation',
+      expectedWindowSamples: configuredWindowSamples,
+      samples: analysis.samples,
+      requireIndependentAxes: true,
     });
 
     const prevEwma = state.ewmaResidual;
@@ -382,17 +424,23 @@ export class CoilTelemetryEngine {
     state.trend = delta > 0.015 ? 'worsening' : delta < -0.015 ? 'improving' : 'stable';
 
     const severity = classifySeverity(ewmaResidual, state.thresholds);
-    const frameIso = new Date(nowMs).toISOString();
     if (severity !== state.lastSeverity) {
       state.lastSeverity = severity;
       state.severitySinceIso = frameIso;
     }
 
     const frame: TelemetryFrame = {
+      schemaVersion: canonicalWindow.schemaVersion,
+      windowId: canonicalWindow.windowId,
+      deviceId: canonicalWindow.deviceId,
+      sensorId: canonicalWindow.sensorId,
+      sessionId: canonicalWindow.sessionId,
+      unit: canonicalWindow.unit,
+      source: canonicalWindow.source,
       coilId,
-      timestampIso: new Date(nowMs).toISOString(),
-      sampleRateHz: 20000,
-      windowSamples: state.thresholds.windowSamples,
+      timestampIso: canonicalWindow.timestamp,
+      sampleRateHz: canonicalWindow.sampleRateHz,
+      windowSamples: canonicalWindow.sampleCount,
       activeFaultMode: state.faultMode,
       activeAxis: state.activeAxis,
       faultIntensity: state.faultIntensity,
@@ -415,6 +463,7 @@ export class CoilTelemetryEngine {
       thresholds: { ...state.thresholds },
     };
 
+    state.latestCanonicalWindow = canonicalWindow;
     state.latestFrame = frame;
     state.scoreHistory.push(toAnomalyScorePoint(frame));
     if (state.scoreHistory.length > MAX_RING_HISTORY) {
@@ -476,7 +525,8 @@ export class CoilTelemetryEngine {
       axis: state.activeAxis,
       intensity: state.faultIntensity,
       tick: state.tick + 1,
-      windowSamples: 1024,
+      sampleRateHz: DEFAULT_SAMPLE_RATE_HZ,
+      windowSamples: state.thresholds.windowSamples,
     });
     state.ewmaResidual = 0.65 * preview.rawResidual + 0.35 * state.ewmaResidual;
     return this.computeNextFrame(input.coilId, nowMs, false);
@@ -498,45 +548,58 @@ export class CoilTelemetryEngine {
   public async analyzeBenchmark(
     coilId: string,
     preset: 'nominal_epi' | 'nasa_ims_bearing' | 'unsw_rtf_stage2' | 'hust_delamination',
-    customSamples?: number[]
+    customSamples?: number[],
+    telemetryWindow?: TelemetryWindow
   ) {
     const state = this.coils.get(coilId);
     const thresholds = state?.thresholds ?? {
       earlyDegradation: 0.35,
       moderate: 0.58,
       critical: 0.78,
+      windowSamples: 2048 as SupportedWindowSize,
     };
 
     let result;
     let modelEngine: 'analytical-tcn-proxy' | 'onnxruntime-tcn-ae' = 'analytical-tcn-proxy';
 
-    if (customSamples && customSamples.length >= 64) {
-      const padded = customSamples.slice(0, 1024);
-      while (padded.length < 1024) {
-        padded.push(padded[padded.length % Math.max(customSamples.length, 1)] ?? 0);
-      }
-      const healthyRef = padded.map((_, i) => {
-        const t = i / 20000;
+    if (telemetryWindow) {
+      const validated = TelemetryWindowSchema.parse(telemetryWindow);
+      assertIndependentTriAxialSamples(validated.samples);
+      const healthyRef = validated.samples.x.map((_, i) => {
+        const t = i / validated.sampleRateHz;
         return 1.85 * Math.sin(2 * Math.PI * 600 * t) + 0.72 * Math.sin(2 * Math.PI * 1200 * t);
       });
       const adapterOut = await serverTcnAeAdapter.scoreWindow({
-        xSamples: padded,
-        ySamples: padded,
-        zSamples: padded,
+        xSamples: validated.samples.x,
+        ySamples: validated.samples.y,
+        zSamples: validated.samples.z,
         healthyTemplate: healthyRef,
       });
       modelEngine = adapterOut.engine;
-      const baseAnalysis = analyzeCustomSignalWindow(customSamples, 20000);
-      const fftSpectrum = computeHannFftSpectrum(padded, 20000, healthyRef);
-      const rms = Number(computeRms(padded).toFixed(3));
-      const peak = Number(computePeakAbs(padded).toFixed(3));
+      const baseAnalysis = analyzeCanonicalTelemetryWindow(validated);
+      result = {
+        ...baseAnalysis,
+        rawResidual: adapterOut.rawResidual,
+        latentDistance: adapterOut.latentDistance,
+      };
+    } else if (customSamples && customSamples.length >= 64) {
+      const baseAnalysis = analyzeCustomSignalWindow(customSamples, DEFAULT_SAMPLE_RATE_HZ);
+      const xPadded = customSamples.slice(0, 2048);
+      const rms = Number(computeRms(xPadded).toFixed(3));
+      const peak = Number(computePeakAbs(xPadded).toFixed(3));
+      const healthyRef = xPadded.map((_, i) => {
+        const t = i / DEFAULT_SAMPLE_RATE_HZ;
+        return 1.85 * Math.sin(2 * Math.PI * 600 * t) + 0.72 * Math.sin(2 * Math.PI * 1200 * t);
+      });
+      const fftSpectrum = computeHannFftSpectrum(xPadded, DEFAULT_SAMPLE_RATE_HZ, healthyRef);
       result = {
         ...baseAnalysis,
         fftSpectrum,
-        rawResidual: adapterOut.rawResidual,
-        latentDistance: adapterOut.latentDistance,
         rmsX: rms,
+        rmsY: 0,
+        rmsZ: 0,
         peakAccel: peak,
+        singleAxisOnly: true,
       };
     } else {
       const presetMap: Record<
@@ -556,7 +619,8 @@ export class CoilTelemetryEngine {
         axis: cfg.axis,
         intensity: cfg.intensity,
         tick: 42,
-        windowSamples: 1024,
+        sampleRateHz: DEFAULT_SAMPLE_RATE_HZ,
+        windowSamples: state?.thresholds.windowSamples ?? 1024,
       });
     }
 
@@ -565,8 +629,10 @@ export class CoilTelemetryEngine {
     );
     const severity = classifySeverity(result.rawResidual, thresholds);
 
+    // Strip oversized raw sample arrays from summary response payload to keep HTTP responses compact
+    const { samples: _rawSamples, ...summaryResult } = result;
     return {
-      ...result,
+      ...summaryResult,
       ewmaEquivalentHi,
       severity,
       modelEngine,

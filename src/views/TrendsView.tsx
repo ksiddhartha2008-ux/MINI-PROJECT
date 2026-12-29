@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Camera, Download } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type {
   CoilAssetRecord,
@@ -10,7 +11,14 @@ import type {
 } from '../shared/schemas';
 import { buildHistoricalSeries, type LongitudinalPoint } from '../shared/dsp';
 import { fetchHistoryFromServer, saveSnapshotOnServer } from '../lib/api-client';
-import { fetchCoilSnapshots } from '../lib/firestore-service';
+import type { QueryDocumentSnapshot } from 'firebase/firestore';
+import { fetchCoilSnapshotsPage } from '../lib/firestore-service';
+import {
+  EASE_CALIBRATED,
+  FadeShiftBlock,
+  SPRING_TACTILE,
+  ScrollReveal,
+} from '../components/MotionPrimitives';
 import {
   HealthTrajectoryChart,
   ResidualComparisonChart,
@@ -47,6 +55,9 @@ export function TrendsView({
     buildHistoricalSeries(coil.coilId, '7D', coil.latestHealthIndex)
   );
   const [snapshots, setSnapshots] = useState<LongitudinalSnapshotRecord[]>([]);
+  const [snapshotCursor, setSnapshotCursor] = useState<QueryDocumentSnapshot | null>(null);
+  const [hasMoreSnapshots, setHasMoreSnapshots] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,21 +77,42 @@ export function TrendsView({
       });
 
     if (userUid) {
-      fetchCoilSnapshots(coil.coilId)
-        .then((rows) => {
-          if (active) setSnapshots(rows);
+      fetchCoilSnapshotsPage(coil.coilId, 20)
+        .then((page) => {
+          if (active) {
+            setSnapshots(page.items);
+            setSnapshotCursor(page.nextCursor);
+            setHasMoreSnapshots(page.hasMore);
+          }
         })
         .catch(() => {
           // Index or permission notice handled gracefully
         });
     } else {
       setSnapshots([]);
+      setSnapshotCursor(null);
+      setHasMoreSnapshots(false);
     }
 
     return () => {
       active = false;
     };
   }, [coil.coilId, range, userUid]);
+
+  async function handleLoadMoreSnapshots() {
+    if (!userUid || !snapshotCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchCoilSnapshotsPage(coil.coilId, 20, snapshotCursor);
+      setSnapshots((prev) => [...prev, ...page.items]);
+      setSnapshotCursor(page.nextCursor);
+      setHasMoreSnapshots(page.hasMore);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load more snapshots.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function handleSaveSnapshot() {
     setErrorMsg(null);
@@ -101,8 +133,10 @@ export function TrendsView({
         coolantDeltaC: m?.coolantDeltaC ?? 3.1,
         fbgStrainMicro: m?.fbgStrainMicro ?? 240,
       });
-      const updated = await fetchCoilSnapshots(coil.coilId);
-      setSnapshots(updated);
+      const updated = await fetchCoilSnapshotsPage(coil.coilId, 20);
+      setSnapshots(updated.items);
+      setSnapshotCursor(updated.nextCursor);
+      setHasMoreSnapshots(updated.hasMore);
       setStatusMsg(t.trends.snapshotSaved);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save snapshot.');
@@ -141,7 +175,7 @@ export function TrendsView({
   }
 
   return (
-    <div className="space-y-6">
+    <FadeShiftBlock key={coil.coilId} className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
@@ -152,27 +186,38 @@ export function TrendsView({
 
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md">
-            {(['24H', '7D', '30D', '90D'] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRange(r)}
-                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                  range === r
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {r}
-              </button>
-            ))}
+            {(['24H', '7D', '30D', '90D'] as const).map((r) => {
+              const active = range === r;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRange(r)}
+                  className={`relative px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                    active
+                      ? 'text-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="trends-range-pill"
+                      transition={SPRING_TACTILE}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded bg-white dark:bg-slate-800 shadow-xs border border-slate-200/70 dark:border-slate-700/70"
+                    />
+                  )}
+                  <span className="relative z-10">{r}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
             disabled={saving}
             onClick={handleSaveSnapshot}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Camera className="w-3.5 h-3.5" />
             <span>{saving ? t.trends.saving : t.trends.saveSnapshot}</span>
@@ -181,7 +226,7 @@ export function TrendsView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{t.trends.exportCsv}</span>
@@ -189,11 +234,35 @@ export function TrendsView({
         </div>
       </div>
 
-      {errorMsg && <p className="text-xs text-rose-600 dark:text-rose-400">{errorMsg}</p>}
-      {statusMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{statusMsg}</p>}
+      <AnimatePresence initial={false}>
+        {errorMsg && (
+          <motion.p
+            key="trends-err"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+            className="text-xs text-rose-600 dark:text-rose-400"
+          >
+            {errorMsg}
+          </motion.p>
+        )}
+        {statusMsg && (
+          <motion.p
+            key="trends-ok"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+            className="text-xs text-emerald-600 dark:text-emerald-400"
+          >
+            {statusMsg}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
+      <ScrollReveal className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
             {t.trends.healthCurveTitle} ({range})
           </h3>
@@ -203,7 +272,7 @@ export function TrendsView({
           <HealthTrajectoryChart data={series} isDark={isDark} />
         </div>
 
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
             {t.trends.residualCompareTitle} ({range})
           </h3>
@@ -219,9 +288,12 @@ export function TrendsView({
             isDark={isDark}
           />
         </div>
-      </div>
+      </ScrollReveal>
 
-      <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
+      <ScrollReveal
+        delay={0.06}
+        className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+      >
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           {t.trends.snapshotsTitle}
         </h3>
@@ -268,9 +340,21 @@ export function TrendsView({
                 ))}
               </tbody>
             </table>
+            {hasMoreSnapshots && (
+              <div className="pt-3 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={handleLoadMoreSnapshots}
+                  className="btn-tactile px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {loadingMore ? '...' : t.trends.loadMore}
+                </button>
+              </div>
+            )}
           </div>
         )}
-      </div>
-    </div>
+      </ScrollReveal>
+    </FadeShiftBlock>
   );
 }

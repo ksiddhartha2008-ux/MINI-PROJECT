@@ -146,6 +146,11 @@ export interface TranslationDictionary {
     hiOut: string;
     signInAnalyzeError: string;
     minSamplesError: string;
+    inspectWindowBtn: string;
+    hideWindowBtn: string;
+    analyzeCanonicalBtn: string;
+    downloadJsonBtn: string;
+    canonicalWindowTitle: string;
     faultOptions: {
       healthy: string;
       epoxies_delamination: string;
@@ -187,6 +192,7 @@ export interface TranslationDictionary {
     colRms: string;
     colFbg: string;
     colCoolant: string;
+    loadMore: string;
   };
   alerts: {
     title: string;
@@ -415,6 +421,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       hiOut: 'HI',
       signInAnalyzeError: 'Sign in with Google to run authenticated server signal analysis.',
       minSamplesError: 'Provide at least 64 comma-separated numeric vibration samples.',
+      inspectWindowBtn: 'Inspect Raw Window',
+      hideWindowBtn: 'Hide Window',
+      analyzeCanonicalBtn: 'Analyze Canonical Window',
+      downloadJsonBtn: 'Download JSON',
+      canonicalWindowTitle: 'Canonical Tri-Axial Window (v1.0.0)',
       faultOptions: {
         healthy: 'Nominal Healthy Baseline',
         epoxies_delamination: 'Epoxy Resin Delamination (4.2 kHz)',
@@ -456,6 +467,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       colRms: 'RMS X / Y / Z',
       colFbg: 'FBG Strain',
       colCoolant: 'Coolant ΔT',
+      loadMore: 'Load more',
     },
     alerts: {
       title: 'Alert Triage Center',
@@ -682,6 +694,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       hiOut: 'HI',
       signInAnalyzeError: 'प्रमाणित सर्वर सिग्नल विश्लेषण के लिए Google से साइन इन करें।',
       minSamplesError: 'कम से कम 64 अल्पविराम-अलग संख्यात्मक कंपन सैंपल प्रदान करें।',
+      inspectWindowBtn: 'कच्ची विंडो देखें',
+      hideWindowBtn: 'विंडो छिपाएँ',
+      analyzeCanonicalBtn: 'कैनोनिकल विंडो विश्लेषित करें',
+      downloadJsonBtn: 'JSON डाउनलोड करें',
+      canonicalWindowTitle: 'कैनोनिकल त्रि-अक्षीय विंडो (v1.0.0)',
       faultOptions: {
         healthy: 'सामान्य स्वस्थ बेसलाइन',
         epoxies_delamination: 'एपॉक्सी रेजिन डेलैमिनेशन (4.2 kHz)',
@@ -723,6 +740,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       colRms: 'RMS X / Y / Z',
       colFbg: 'FBG स्ट्रेन',
       colCoolant: 'कूलेंट ΔT',
+      loadMore: 'और लोड करें',
     },
     alerts: {
       title: 'अलर्ट ट्राइएज केंद्र',
@@ -949,6 +967,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       hiOut: 'HI',
       signInAnalyzeError: 'ప్రామాణీకరించబడిన సర్వర్ సిగ్నల్ విశ్లేషణ కోసం Google తో సైన్ ఇన్ చేయండి.',
       minSamplesError: 'కనీసం 64 కామాతో వేరు చేయబడిన సంఖ్యా కంపన నమూనాలను అందించండి.',
+      inspectWindowBtn: 'రా విండోను చూడండి',
+      hideWindowBtn: 'విండోను దాచండి',
+      analyzeCanonicalBtn: 'కెనోనికల్ విండో విశ్లేషించండి',
+      downloadJsonBtn: 'JSON డౌన్‌లోడ్ చేయండి',
+      canonicalWindowTitle: 'కెనోనికల్ త్రి-అక్ష విండో (v1.0.0)',
       faultOptions: {
         healthy: 'సాధారణ ఆరోగ్యకర బేస్‌లైన్',
         epoxies_delamination: 'ఎపాక్సీ రెజిన్ డీలామినేషన్ (4.2 kHz)',
@@ -990,6 +1013,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       colRms: 'RMS X / Y / Z',
       colFbg: 'FBG స్ట్రెయిన్',
       colCoolant: 'కూలెంట్ ΔT',
+      loadMore: 'మరిన్ని లోడ్ చేయండి',
     },
     alerts: {
       title: 'అలర్ట్ ట్రయాజ్ కేంద్రం',
@@ -1216,6 +1240,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       hiOut: 'HI',
       signInAnalyzeError: 'அங்கீகரிக்கப்பட்ட சேவையக சிக்னல் பகுப்பாய்விற்கு Google உடன் உள்நுழையவும்.',
       minSamplesError: 'குறைந்தது 64 காற்புள்ளியால் பிரிக்கப்பட்ட எண் அதிர்வு மாதிரிகளை வழங்கவும்.',
+      inspectWindowBtn: 'மூல சாளரத்தைப் பார்க்கவும்',
+      hideWindowBtn: 'சாளரத்தை மறைக்கவும்',
+      analyzeCanonicalBtn: 'கெனோனிக்கல் சாளரத்தை பகுப்பாய்வு செய்க',
+      downloadJsonBtn: 'JSON பதிவிறக்கவும்',
+      canonicalWindowTitle: 'கெனோனிக்கல் முப்பரிமாண சாளரம் (v1.0.0)',
       faultOptions: {
         healthy: 'சாதாரண ஆரோக்கிய அடிப்படை',
         epoxies_delamination: 'எபாக்ஸி ரெசின் பிரிதல் (4.2 kHz)',
@@ -1257,6 +1286,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       colRms: 'RMS X / Y / Z',
       colFbg: 'FBG திரிபு',
       colCoolant: 'குளிரூட்டி ΔT',
+      loadMore: 'மேலும் ஏற்றவும்',
     },
     alerts: {
       title: 'எச்சரிக்கை வரிசைப்படுத்தல் மையம்',
@@ -1483,6 +1513,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       hiOut: 'IS',
       signInAnalyzeError: 'Inicie sesión con Google para ejecutar análisis autenticado en servidor.',
       minSamplesError: 'Proporcione al menos 64 muestras numéricas separadas por coma.',
+      inspectWindowBtn: 'Inspeccionar ventana',
+      hideWindowBtn: 'Ocultar ventana',
+      analyzeCanonicalBtn: 'Analizar ventana canónica',
+      downloadJsonBtn: 'Descargar JSON',
+      canonicalWindowTitle: 'Ventana triaxial canónica (v1.0.0)',
       faultOptions: {
         healthy: 'Línea Base Saludable Nominal',
         epoxies_delamination: 'Delaminación de Resina Epoxi (4.2 kHz)',
@@ -1524,6 +1559,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       colRms: 'RMS X / Y / Z',
       colFbg: 'Deform. FBG',
       colCoolant: 'ΔT Refrig.',
+      loadMore: 'Cargar más',
     },
     alerts: {
       title: 'Centro de Triaje de Alertas',

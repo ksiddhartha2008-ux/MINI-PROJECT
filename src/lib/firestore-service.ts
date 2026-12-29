@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -9,8 +10,11 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   where,
+  writeBatch,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
@@ -31,6 +35,12 @@ export interface AppUserProfile {
   displayName: string;
   email: string;
   role: UserRole;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  nextCursor: QueryDocumentSnapshot | null;
+  hasMore: boolean;
 }
 
 function toIsoString(val: unknown): string {
@@ -74,17 +84,28 @@ export async function syncUserProfile(firebaseUser: User): Promise<AppUserProfil
     }
 
     const assignedRole: UserRole = isBootstrap ? 'admin' : 'viewer';
-    await setDoc(userRef, {
+    const userPayload = {
       uid,
       displayName,
       email,
       role: assignedRole,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
 
     if (isBootstrap) {
-      await ensureBootstrapAdminGrant(uid, email);
+      // Atomically create both the bootstrap admin user profile and admin sentinel document
+      const batch = writeBatch(db);
+      batch.set(userRef, userPayload);
+      batch.set(doc(db, 'admins', uid), {
+        uid,
+        email,
+        grantedBy: uid,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await setDoc(userRef, userPayload);
     }
 
     return { uid, displayName, email, role: assignedRole };
@@ -145,9 +166,16 @@ export function subscribeCoilAssets(
 
 export function subscribeFaultAlerts(
   onData: (alerts: FaultAlertRecord[]) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  maxItems = 30
 ): () => void {
-  const q = query(collection(db, 'faultAlerts'), orderBy('createdAt', 'desc'), limit(50));
+  const safeLimit = Math.min(Math.max(1, maxItems), 100);
+  const q = query(
+    collection(db, 'faultAlerts'),
+    orderBy('createdAt', 'desc'),
+    orderBy(documentId(), 'desc'),
+    limit(safeLimit)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -210,9 +238,16 @@ export function subscribeThresholdConfigs(
 
 export function subscribeAuditLogs(
   onData: (logs: AuditLogRecord[]) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  maxItems = 25
 ): () => void {
-  const q = query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(40));
+  const safeLimit = Math.min(Math.max(1, maxItems), 100);
+  const q = query(
+    collection(db, 'auditLogs'),
+    orderBy('createdAt', 'desc'),
+    orderBy(documentId(), 'desc'),
+    limit(safeLimit)
+  );
   return onSnapshot(
     q,
     (snapshot) => {
@@ -238,51 +273,168 @@ export function subscribeAuditLogs(
   );
 }
 
-export async function fetchAllUsersForAdmin(): Promise<AppUserProfile[]> {
+export async function fetchUsersPage(
+  pageSize = 25,
+  cursor?: QueryDocumentSnapshot | null
+): Promise<PaginatedResult<AppUserProfile>> {
+  const safeSize = Math.min(Math.max(1, pageSize), 100);
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(50)));
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        uid: String(data.uid),
-        displayName: String(data.displayName),
-        email: String(data.email),
-        role: data.role as UserRole,
-      };
-    });
+    const constraints = cursor
+      ? [orderBy(documentId(), 'asc'), startAfter(cursor), limit(safeSize + 1)]
+      : [orderBy(documentId(), 'asc'), limit(safeSize + 1)];
+    const snap = await getDocs(query(collection(db, 'users'), ...constraints));
+    const hasMore = snap.docs.length > safeSize;
+    const docs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+    return {
+      items: docs.map((d) => {
+        const data = d.data();
+        return {
+          uid: String(data.uid),
+          displayName: String(data.displayName),
+          email: String(data.email),
+          role: data.role as UserRole,
+        };
+      }),
+      nextCursor: hasMore ? docs[docs.length - 1] ?? null : null,
+      hasMore,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'users');
   }
 }
 
-export async function fetchCoilSnapshots(coilId: string): Promise<LongitudinalSnapshotRecord[]> {
+export async function fetchAllUsersForAdmin(): Promise<AppUserProfile[]> {
+  const page = await fetchUsersPage(50);
+  return page.items;
+}
+
+export async function fetchFaultAlertsPage(
+  pageSize = 25,
+  cursor?: QueryDocumentSnapshot | null,
+  coilId?: string
+): Promise<PaginatedResult<FaultAlertRecord>> {
+  const safeSize = Math.min(Math.max(1, pageSize), 100);
   try {
-    const q = query(
-      collection(db, 'longitudinalSnapshots'),
+    const base = coilId
+      ? [where('coilId', '==', coilId), orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')]
+      : [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    const q = cursor
+      ? query(collection(db, 'faultAlerts'), ...base, startAfter(cursor), limit(safeSize + 1))
+      : query(collection(db, 'faultAlerts'), ...base, limit(safeSize + 1));
+    const snap = await getDocs(q);
+    const hasMore = snap.docs.length > safeSize;
+    const docs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+    return {
+      items: docs.map((d) => {
+        const data = d.data();
+        return {
+          alertId: String(data.alertId),
+          coilId: String(data.coilId),
+          axis: data.axis,
+          severity: data.severity,
+          faultMode: data.faultMode,
+          residualScore: Number(data.residualScore),
+          healthIndex: Number(data.healthIndex),
+          message: String(data.message),
+          acknowledged: Boolean(data.acknowledged),
+          acknowledgedByUid: data.acknowledgedByUid ? String(data.acknowledgedByUid) : null,
+          acknowledgedNote: data.acknowledgedNote ? String(data.acknowledgedNote) : null,
+          createdByUid: String(data.createdByUid),
+          createdAtIso: toIsoString(data.createdAt),
+        };
+      }),
+      nextCursor: hasMore ? docs[docs.length - 1] ?? null : null,
+      hasMore,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'faultAlerts');
+  }
+}
+
+export async function fetchAuditLogsPage(
+  pageSize = 25,
+  cursor?: QueryDocumentSnapshot | null
+): Promise<PaginatedResult<AuditLogRecord>> {
+  const safeSize = Math.min(Math.max(1, pageSize), 100);
+  try {
+    const base = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    const q = cursor
+      ? query(collection(db, 'auditLogs'), ...base, startAfter(cursor), limit(safeSize + 1))
+      : query(collection(db, 'auditLogs'), ...base, limit(safeSize + 1));
+    const snap = await getDocs(q);
+    const hasMore = snap.docs.length > safeSize;
+    const docs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+    return {
+      items: docs.map((d) => {
+        const data = d.data();
+        return {
+          logId: String(data.logId),
+          coilId: String(data.coilId),
+          actorUid: String(data.actorUid),
+          actorEmail: String(data.actorEmail),
+          action: data.action,
+          targetId: String(data.targetId),
+          summary: String(data.summary),
+          createdAtIso: toIsoString(data.createdAt),
+        };
+      }),
+      nextCursor: hasMore ? docs[docs.length - 1] ?? null : null,
+      hasMore,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'auditLogs');
+  }
+}
+
+export async function fetchCoilSnapshotsPage(
+  coilId: string,
+  pageSize = 20,
+  cursor?: QueryDocumentSnapshot | null
+): Promise<PaginatedResult<LongitudinalSnapshotRecord>> {
+  const safeSize = Math.min(Math.max(1, pageSize), 100);
+  try {
+    const base = [
       where('coilId', '==', coilId),
       orderBy('createdAt', 'desc'),
-      limit(30)
-    );
+      orderBy(documentId(), 'desc'),
+    ];
+    const q = cursor
+      ? query(collection(db, 'longitudinalSnapshots'), ...base, startAfter(cursor), limit(safeSize + 1))
+      : query(collection(db, 'longitudinalSnapshots'), ...base, limit(safeSize + 1));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        snapshotId: String(data.snapshotId),
-        coilId: String(data.coilId),
-        healthIndex: Number(data.healthIndex),
-        reconstructionError: Number(data.reconstructionError),
-        rmsAccelX: Number(data.rmsAccelX),
-        rmsAccelY: Number(data.rmsAccelY),
-        rmsAccelZ: Number(data.rmsAccelZ),
-        coolantDeltaC: Number(data.coolantDeltaC),
-        fbgStrainMicro: Number(data.fbgStrainMicro),
-        recordedByUid: String(data.recordedByUid),
-        createdAtIso: toIsoString(data.createdAt),
-      };
-    });
+    const hasMore = snap.docs.length > safeSize;
+    const docs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+    return {
+      items: docs.map((d) => {
+        const data = d.data();
+        return {
+          snapshotId: String(data.snapshotId),
+          coilId: String(data.coilId),
+          healthIndex: Number(data.healthIndex),
+          reconstructionError: Number(data.reconstructionError),
+          rmsAccelX: Number(data.rmsAccelX),
+          rmsAccelY: Number(data.rmsAccelY),
+          rmsAccelZ: Number(data.rmsAccelZ),
+          coolantDeltaC: Number(data.coolantDeltaC),
+          fbgStrainMicro: Number(data.fbgStrainMicro),
+          recordedByUid: String(data.recordedByUid),
+          createdAtIso: toIsoString(data.createdAt),
+        };
+      }),
+      nextCursor: hasMore ? docs[docs.length - 1] ?? null : null,
+      hasMore,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'longitudinalSnapshots');
   }
+}
+
+export async function fetchCoilSnapshots(
+  coilId: string,
+  pageSize = 20
+): Promise<LongitudinalSnapshotRecord[]> {
+  const page = await fetchCoilSnapshotsPage(coilId, pageSize);
+  return page.items;
 }
 
 export { SEED_AUDIT_LOGS };

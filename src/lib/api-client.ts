@@ -17,6 +17,7 @@ import type {
   VibrationReading,
 } from '../shared/schemas';
 import type { LongitudinalPoint } from '../shared/dsp';
+import type { TelemetryWindow } from '../shared/telemetry';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const WS_BASE_URL = (import.meta.env.VITE_WS_URL || '').replace(/\/+$/, '');
@@ -82,6 +83,17 @@ export async function fetchSnapshotFromServer(
     { signal }
   );
   return parseJsonResponse<TelemetryFrame>(res);
+}
+
+export async function fetchCanonicalWindowFromServer(
+  coilId: string,
+  signal?: AbortSignal
+): Promise<TelemetryWindow> {
+  const res = await fetch(
+    apiUrl(`/api/coils/${encodeURIComponent(coilId)}/telemetry/window`),
+    { signal }
+  );
+  return parseJsonResponse<TelemetryWindow>(res);
 }
 
 export async function fetchCoilChannelsFromServer(
@@ -205,6 +217,11 @@ export async function analyzeBenchmarkWindow(
     fbgStrainMicro: number;
     acousticDb: number;
     modelEngine?: string;
+    sampleRateHz?: number;
+    sampleCount?: number;
+    unit?: string;
+    source?: string;
+    singleAxisOnly?: boolean;
     waveform: TelemetryFrame['waveform'];
     fftSpectrum: TelemetryFrame['fftSpectrum'];
   };

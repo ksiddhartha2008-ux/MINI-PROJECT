@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import {
+  LegacySingleAxisSamplesSchema,
+  TelemetryWindowSchema,
+  WindowSizeSchema,
+  type CanonicalAccelerationUnit,
+  type SupportedWindowSize,
+  type TelemetrySchemaVersion,
+  type TelemetrySource,
+} from './telemetry';
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
@@ -51,7 +60,7 @@ export const ThresholdInputSchema = z
     moderate: z.number().gt(0).lt(1),
     critical: z.number().gt(0).lte(1),
     ewmaLambda: z.number().min(0.05).max(0.5),
-    windowSamples: z.union([z.literal(512), z.literal(1024), z.literal(2048)]),
+    windowSamples: WindowSizeSchema,
   })
   .refine((v) => v.earlyDegradation < v.moderate, {
     message: 'Early degradation threshold must be strictly lower than moderate threshold',
@@ -98,7 +107,10 @@ export const BenchmarkAnalyzeSchema = z.object({
   preset: z
     .enum(['nominal_epi', 'nasa_ims_bearing', 'unsw_rtf_stage2', 'hust_delamination'])
     .optional(),
-  customSamples: z.array(z.number().finite().min(-250).max(250)).min(64).max(2048).optional(),
+  /** Canonical validated tri-axial vibration window (preferred). */
+  telemetryWindow: TelemetryWindowSchema.optional(),
+  /** Deprecated legacy 1D array — evaluated strictly as single-axis without fabricating Y/Z axes. */
+  customSamples: LegacySingleAxisSamplesSchema.optional(),
 });
 
 export const RoleUpdateSchema = z.object({
@@ -205,6 +217,13 @@ export interface SpectrumBin {
 }
 
 export interface TelemetryFrame {
+  schemaVersion?: TelemetrySchemaVersion;
+  windowId?: string;
+  deviceId?: string;
+  sensorId?: string;
+  sessionId?: string;
+  unit?: CanonicalAccelerationUnit;
+  source?: TelemetrySource;
   coilId: string;
   timestampIso: string;
   sampleRateHz: number;
@@ -233,7 +252,7 @@ export interface TelemetryFrame {
     moderate: number;
     critical: number;
     ewmaLambda: number;
-    windowSamples: 512 | 1024 | 2048;
+    windowSamples: SupportedWindowSize;
   };
 }
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, Download, Search } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   AcknowledgeAlertSchema,
@@ -8,6 +9,7 @@ import {
   type UserRole,
 } from '../shared/schemas';
 import { acknowledgeAlertOnServer } from '../lib/api-client';
+import { EASE_CALIBRATED, SPRING_TACTILE } from '../components/MotionPrimitives';
 import { SeverityIndicator, formatFaultModeLabel } from '../components/SeverityIndicator';
 
 interface AlertsViewProps {
@@ -151,6 +153,7 @@ export function AlertsView({
             </label>
             <input
               id="alert-search-input"
+              data-shortcut-search="true"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -161,7 +164,7 @@ export function AlertsView({
           <button
             type="button"
             onClick={handleExportAlertsCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{t.alerts.exportCsv}</span>
@@ -186,23 +189,47 @@ export function AlertsView({
             ['early_degradation', t.alerts.filters.early_degradation],
             ['acknowledged', t.alerts.filters.acknowledged],
           ] as const
-        ).map(([val, label]) => (
-          <button
-            key={val}
-            type="button"
-            onClick={() => setFilter(val)}
-            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-              filter === val
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+        ).map(([val, label]) => {
+          const active = filter === val;
+          return (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setFilter(val)}
+              className={`relative px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                active
+                  ? 'text-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="alerts-filter-pill"
+                  transition={SPRING_TACTILE}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded bg-white dark:bg-slate-800 shadow-xs border border-slate-200/70 dark:border-slate-700/70"
+                />
+              )}
+              <span className="relative z-10">{label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {errorMsg && <p className="text-xs text-rose-600 dark:text-rose-400">{errorMsg}</p>}
+      <AnimatePresence initial={false}>
+        {errorMsg && (
+          <motion.p
+            key="alerts-err"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+            className="text-xs text-rose-600 dark:text-rose-400"
+          >
+            {errorMsg}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg overflow-hidden">
         {filtered.length === 0 ? (
@@ -211,87 +238,108 @@ export function AlertsView({
           </div>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {filtered.map((alert) => {
-              const isEditing = activeAlertId === alert.alertId;
-              return (
-                <div key={alert.alertId} className="p-4 space-y-3">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2.5 flex-wrap text-xs">
-                        <SeverityIndicator severity={alert.severity} />
-                        <span className="text-slate-300 dark:text-slate-700">·</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
-                          {coilMap[alert.coilId] ?? alert.coilId}
-                        </span>
-                        <span className="text-slate-300 dark:text-slate-700">·</span>
-                        <span className="text-slate-600 dark:text-slate-300">
-                          {formatFaultModeLabel(alert.faultMode, t.faultModes)} ({alert.axis})
-                        </span>
-                        <span className="text-slate-300 dark:text-slate-700">·</span>
-                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                          {t.alerts.residualLabel} {alert.residualScore.toFixed(3)} ·{' '}
-                          {t.alerts.hiLabel} {alert.healthIndex.toFixed(3)}
-                        </span>
+            <AnimatePresence initial={false}>
+              {filtered.map((alert) => {
+                const isEditing = activeAlertId === alert.alertId;
+                return (
+                  <motion.div
+                    key={alert.alertId}
+                    layout
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.2, ease: EASE_CALIBRATED }}
+                    className="p-4 space-y-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/25 transition-colors"
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                          <SeverityIndicator severity={alert.severity} />
+                          <span className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {coilMap[alert.coilId] ?? alert.coilId}
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="text-slate-600 dark:text-slate-300">
+                            {formatFaultModeLabel(alert.faultMode, t.faultModes)} ({alert.axis})
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-700">·</span>
+                          <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {t.alerts.residualLabel} {alert.residualScore.toFixed(3)} ·{' '}
+                            {t.alerts.hiLabel} {alert.healthIndex.toFixed(3)}
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-700 dark:text-slate-300">{alert.message}</p>
+                        {alert.acknowledged && alert.acknowledgedNote && (
+                          <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                            {t.alerts.resolutionNote}: {alert.acknowledgedNote}
+                          </p>
+                        )}
                       </div>
-                      <p className="text-sm text-slate-700 dark:text-slate-300">{alert.message}</p>
-                      {alert.acknowledged && alert.acknowledgedNote && (
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                          {t.alerts.resolutionNote}: {alert.acknowledgedNote}
-                        </p>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        {(alert.createdAtIso || '').replace('T', ' ').slice(0, 16)}
-                      </span>
-                      {alert.acknowledged ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {t.alerts.acknowledged}
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          {(alert.createdAtIso || '').replace('T', ' ').slice(0, 16)}
                         </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveAlertId(isEditing ? null : alert.alertId);
-                            setErrorMsg(null);
-                            setNote('');
-                          }}
-                          className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                        >
-                          {isEditing ? t.alerts.cancelBtn : t.alerts.acknowledgeBtn}
-                        </button>
-                      )}
+                        {alert.acknowledged ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {t.alerts.acknowledged}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveAlertId(isEditing ? null : alert.alertId);
+                              setErrorMsg(null);
+                              setNote('');
+                            }}
+                            className="btn-tactile px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                          >
+                            {isEditing ? t.alerts.cancelBtn : t.alerts.acknowledgeBtn}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  {isEditing && (
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2.5">
-                      <label htmlFor={`ack-note-${alert.alertId}`} className="sr-only">
-                        {t.alerts.noteAriaLabel}
-                      </label>
-                      <input
-                        id={`ack-note-${alert.alertId}`}
-                        type="text"
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        placeholder={t.alerts.notePlaceholder}
-                        className="flex-1 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
-                      />
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => handleSubmitAcknowledge(alert)}
-                        className="px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {submitting ? t.alerts.saving : t.alerts.confirmAck}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    <AnimatePresence initial={false}>
+                      {isEditing && (
+                        <motion.div
+                          key={`ack-editor-${alert.alertId}`}
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.22, ease: EASE_CALIBRATED }}
+                          className="overflow-hidden"
+                        >
+                          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2.5">
+                            <label htmlFor={`ack-note-${alert.alertId}`} className="sr-only">
+                              {t.alerts.noteAriaLabel}
+                            </label>
+                            <input
+                              id={`ack-note-${alert.alertId}`}
+                              type="text"
+                              value={note}
+                              onChange={(e) => setNote(e.target.value)}
+                              placeholder={t.alerts.notePlaceholder}
+                              className="flex-1 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                            />
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleSubmitAcknowledge(alert)}
+                              className="btn-tactile px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {submitting ? t.alerts.saving : t.alerts.confirmAck}
+                            </button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>
         )}
       </div>

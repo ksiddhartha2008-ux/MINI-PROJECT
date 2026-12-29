@@ -59,6 +59,10 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
+    function isMemberOrAdmin() {
+      return isAdmin() || isRegisteredUser();
+    }
+
     function isEngineerOrAdmin() {
       return isAdmin()
         || (
@@ -196,26 +200,6 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidAuditLog(data) {
-      return data.keys().hasAll([
-          'logId', 'coilId', 'actorUid', 'actorEmail', 'action', 'targetId', 'summary', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'logId', 'coilId', 'actorUid', 'actorEmail', 'action', 'targetId', 'summary', 'createdAt'
-        ])
-        && isValidId(data.logId)
-        && isValidCoilId(data.coilId)
-        && isValidId(data.actorUid)
-        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
-        && data.action in [
-          'THRESHOLD_UPDATE', 'ALERT_ACKNOWLEDGE', 'FAULT_INJECT',
-          'ROLE_UPDATE', 'BENCHMARK_RUN', 'SNAPSHOT_SAVE', 'COIL_REGISTER'
-        ]
-        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
-        && data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 400
-        && data.createdAt is timestamp;
-    }
-
     // -------------------------------------------------------------------------
     // Collection Match Rules
     // -------------------------------------------------------------------------
@@ -273,9 +257,10 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Operational fleet collections: readable only by registered workspace members or admins
     match /coilAssets/{coilId} {
-      allow get: if isValidCoilId(coilId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidCoilId(coilId) && isMemberOrAdmin();
+      allow list: if isMemberOrAdmin();
 
       allow create: if isValidCoilId(coilId)
         && isEngineerOrAdmin()
@@ -300,8 +285,8 @@ service cloud.firestore {
     }
 
     match /thresholdConfigs/{coilId} {
-      allow get: if isValidCoilId(coilId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidCoilId(coilId) && isMemberOrAdmin();
+      allow list: if isMemberOrAdmin();
 
       allow create: if isValidCoilId(coilId)
         && isEngineerOrAdmin()
@@ -327,8 +312,8 @@ service cloud.firestore {
     }
 
     match /faultAlerts/{alertId} {
-      allow get: if isValidId(alertId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(alertId) && isMemberOrAdmin();
+      allow list: if isMemberOrAdmin();
 
       allow create: if isValidId(alertId)
         && isEngineerOrAdmin()
@@ -358,15 +343,20 @@ service cloud.firestore {
               'acknowledged', 'acknowledgedByUid', 'acknowledgedNote', 'acknowledgedAt', 'updatedAt'
             ])
           )
-          || isAdmin()
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'acknowledged', 'acknowledgedByUid', 'acknowledgedNote', 'acknowledgedAt', 'message', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if false;
     }
 
     match /longitudinalSnapshots/{snapshotId} {
-      allow get: if isValidId(snapshotId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(snapshotId) && isMemberOrAdmin();
+      allow list: if isMemberOrAdmin();
 
       allow create: if isValidId(snapshotId)
         && isEngineerOrAdmin()

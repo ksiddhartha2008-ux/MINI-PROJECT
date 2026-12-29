@@ -10,6 +10,11 @@ import {
   type TriggeredFaultAlert,
 } from './telemetryEngine';
 import type { VerifiedTokenIdentity } from './firebaseAdmin';
+import {
+  TelemetryWindowSchema,
+  areAxesIdenticalOrScaled,
+  createTelemetryWindow,
+} from '../shared/telemetry';
 
 const TOKENS: Record<string, VerifiedTokenIdentity> = {
   'token-viewer': {
@@ -441,4 +446,115 @@ test('Normalized spec REST endpoints, CORS headers, X-Request-Id, and WS dynamic
     await srv.close();
   }
 });
+
+test('Canonical tri-axial window endpoint preserves full 2048 samples and blocks fabricated axes', async () => {
+  const srv = await startTestServer();
+  try {
+    // 1. Update thresholds to 2048 and verify engine does NOT silently clamp to 1024
+    const updatedFrame = srv.engine.updateThresholds({
+      coilId: 'bay-01-3t-neuro',
+      earlyDegradation: 0.35,
+      moderate: 0.58,
+      critical: 0.78,
+      ewmaLambda: 0.15,
+      windowSamples: 2048,
+    });
+    assert.ok(updatedFrame);
+    assert.equal(updatedFrame.windowSamples, 2048);
+    assert.equal(updatedFrame.source, 'simulation');
+    assert.equal(updatedFrame.unit, 'm/s2');
+
+    const winRes = await fetch(`${srv.baseUrl}/api/coils/bay-01-3t-neuro/telemetry/window`);
+    assert.equal(winRes.status, 200);
+    const winJson = await winRes.json();
+    const parsedWin = TelemetryWindowSchema.parse(winJson);
+    assert.equal(parsedWin.schemaVersion, '1.0.0');
+    assert.equal(parsedWin.sampleCount, 2048);
+    assert.equal(parsedWin.samples.x.length, 2048);
+    assert.equal(parsedWin.samples.y.length, 2048);
+    assert.equal(parsedWin.samples.z.length, 2048);
+    assert.equal(parsedWin.source, 'simulation');
+    assert.equal(parsedWin.unit, 'm/s2');
+    assert.equal(areAxesIdenticalOrScaled(parsedWin.samples), false);
+
+    // 2. POST full 2048-sample canonical telemetryWindow succeeds (verifies 256kb route body limit)
+    const analyzeCanonical = await fetch(`${srv.baseUrl}/api/telemetry/analyze-window`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: srv.baseUrl,
+        Authorization: 'Bearer token-viewer',
+      },
+      body: JSON.stringify({
+        coilId: 'bay-01-3t-neuro',
+        telemetryWindow: parsedWin,
+      }),
+    });
+    assert.equal(analyzeCanonical.status, 200);
+    const canonicalBody = (await analyzeCanonical.json()) as {
+      preset: string;
+      analysis: { singleAxisOnly?: boolean; sampleCount?: number; source?: string };
+    };
+    assert.equal(canonicalBody.preset, 'canonical_window');
+    assert.equal(canonicalBody.analysis.singleAxisOnly, false);
+    assert.equal(canonicalBody.analysis.sampleCount, 2048);
+    assert.equal(canonicalBody.analysis.source, 'simulation');
+
+    // 3. POST duplicated/scaled fake tri-axial telemetryWindow is rejected with 400
+    const base = Array.from({ length: 64 }, (_, i) => Math.sin(i * 0.25) + 0.1 * Math.cos(i * 0.6));
+    const fakeTriAxial = createTelemetryWindow({
+      windowId: 'win-fake-01',
+      deviceId: 'bay-01-3t-neuro',
+      sensorId: 'accel-01',
+      sessionId: 'sess-test',
+      timestamp: '2027-01-15T00:00:00.000Z',
+      sampleRateHz: 20000,
+      source: 'dataset_replay',
+      samples: {
+        x: base,
+        y: base.map((v) => v * 0.88),
+        z: base.map((v) => v * 0.74),
+      },
+    });
+    const fakeRes = await fetch(`${srv.baseUrl}/api/telemetry/analyze-window`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: srv.baseUrl,
+        Authorization: 'Bearer token-viewer',
+      },
+      body: JSON.stringify({
+        coilId: 'bay-01-3t-neuro',
+        telemetryWindow: fakeTriAxial,
+      }),
+    });
+    assert.equal(fakeRes.status, 400);
+
+    // 4. Legacy 1D customSamples does NOT fabricate Y/Z axes
+    const legacyRes = await fetch(`${srv.baseUrl}/api/telemetry/analyze-window`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: srv.baseUrl,
+        Authorization: 'Bearer token-viewer',
+      },
+      body: JSON.stringify({
+        coilId: 'bay-01-3t-neuro',
+        customSamples: base,
+      }),
+    });
+    assert.equal(legacyRes.status, 200);
+    const legacyBody = (await legacyRes.json()) as {
+      preset: string;
+      analysis: { singleAxisOnly?: boolean; rmsY: number; rmsZ: number };
+    };
+    assert.equal(legacyBody.preset, 'custom_window_single_axis');
+    assert.equal(legacyBody.analysis.singleAxisOnly, true);
+    assert.equal(legacyBody.analysis.rmsY, 0);
+    assert.equal(legacyBody.analysis.rmsZ, 0);
+  } finally {
+    await srv.close();
+  }
+});
+
 

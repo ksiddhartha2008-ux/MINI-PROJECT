@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { FlaskConical, Pause, Play, Zap } from 'lucide-react';
+import {
+  Braces,
+  Download,
+  FlaskConical,
+  Pause,
+  Play,
+  Zap,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type {
   CoilAssetRecord,
@@ -9,10 +17,21 @@ import type {
   UserRole,
 } from '../shared/schemas';
 import {
+  DEFAULT_SAMPLE_RATE_HZ,
+  formatAccelerationUnitForDisplay,
+  type TelemetryWindow,
+} from '../shared/telemetry';
+import {
   analyzeBenchmarkWindow,
+  fetchCanonicalWindowFromServer,
   fetchScorerHealth,
   injectFaultOnServer,
 } from '../lib/api-client';
+import {
+  EASE_CALIBRATED,
+  FadeShiftBlock,
+  ScrollReveal,
+} from '../components/MotionPrimitives';
 import {
   FftSpectrumChart,
   ResidualBurstChart,
@@ -67,6 +86,11 @@ export function LiveMonitoringView({
   > | null>(null);
   const [isTrainedModel, setIsTrainedModel] = useState(false);
 
+  const [canonicalOpen, setCanonicalOpen] = useState(false);
+  const [canonicalLoading, setCanonicalLoading] = useState(false);
+  const [canonicalError, setCanonicalError] = useState<string | null>(null);
+  const [canonicalWindow, setCanonicalWindow] = useState<TelemetryWindow | null>(null);
+
   const canOperate = userRole === 'engineer' || userRole === 'admin';
 
   useEffect(() => {
@@ -84,6 +108,44 @@ export function LiveMonitoringView({
     setInjectError(null);
     setInjectStatus(null);
   }, [coil.coilId, frame?.coilId]);
+
+  useEffect(() => {
+    setCanonicalWindow(null);
+    setCanonicalError(null);
+  }, [coil.coilId]);
+
+  async function handleToggleCanonicalInspector() {
+    if (canonicalOpen) {
+      setCanonicalOpen(false);
+      return;
+    }
+    setCanonicalOpen(true);
+    setCanonicalError(null);
+    setCanonicalLoading(true);
+    try {
+      const win = await fetchCanonicalWindowFromServer(coil.coilId);
+      setCanonicalWindow(win);
+    } catch (err) {
+      setCanonicalError(
+        err instanceof Error ? err.message : 'Unable to fetch canonical telemetry window.'
+      );
+    } finally {
+      setCanonicalLoading(false);
+    }
+  }
+
+  function handleDownloadCanonicalJson() {
+    if (!canonicalWindow) return;
+    const blob = new Blob([JSON.stringify(canonicalWindow, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `coilguard-window-${coil.coilId}-${canonicalWindow.windowId}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   async function handleInjectFault(targetMode: FaultMode, targetIntensity: number) {
     setInjectError(null);
@@ -117,8 +179,9 @@ export function LiveMonitoringView({
   }
 
   function handleLoadSampleArray() {
+    const fs = frame?.sampleRateHz ?? DEFAULT_SAMPLE_RATE_HZ;
     const samples = Array.from({ length: 128 }, (_, i) => {
-      const ts = i / 20000;
+      const ts = i / fs;
       const val =
         1.85 * Math.sin(2 * Math.PI * 600 * ts) +
         0.72 * Math.sin(2 * Math.PI * 1200 * ts) +
@@ -164,11 +227,35 @@ export function LiveMonitoringView({
     }
   }
 
+  async function handleAnalyzeCanonicalWindow() {
+    setBenchmarkError(null);
+    if (!userUid) {
+      setBenchmarkError(t.live.signInAnalyzeError);
+      return;
+    }
+    setBenchmarkBusy(true);
+    try {
+      const telemetryWindow = canonicalWindow ?? (await fetchCanonicalWindowFromServer(coil.coilId));
+      setCanonicalWindow(telemetryWindow);
+      const res = await analyzeBenchmarkWindow({
+        coilId: coil.coilId,
+        telemetryWindow,
+      });
+      setBenchmarkResult(res);
+    } catch (err) {
+      setBenchmarkError(
+        err instanceof Error ? err.message : 'Canonical window analysis failed.'
+      );
+    } finally {
+      setBenchmarkBusy(false);
+    }
+  }
+
   const waveform = frame?.waveform ?? [];
   const spectrum = frame?.fftSpectrum ?? [];
 
   return (
-    <div className="space-y-6">
+    <FadeShiftBlock key={coil.coilId} className="space-y-6">
       {/* Live Stream Ribbon */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
@@ -179,8 +266,13 @@ export function LiveMonitoringView({
             {frame && <SeverityIndicator severity={frame.metrics.severity} />}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
-            fs = {frame?.sampleRateHz ?? 20000} Hz · Window = {frame?.windowSamples ?? 2048} ·{' '}
-            {t.live.latentPrefix} = {(frame?.metrics.latentDistance ?? 0.24).toFixed(3)} ·{' '}
+            fs = {frame ? `${frame.sampleRateHz} Hz` : '—'} · Window ={' '}
+            {frame ? frame.windowSamples : '—'} · Unit ={' '}
+            {formatAccelerationUnitForDisplay(frame?.unit ?? 'm/s2')} · Source:{' '}
+            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+              {frame?.source ?? 'simulation'}
+            </span>{' '}
+            · {t.live.latentPrefix} = {(frame?.metrics.latentDistance ?? 0.24).toFixed(3)} ·{' '}
             {isTrainedModel ? t.live.scorerBadgeOnnx : t.live.scorerBadgeProxy}
           </p>
         </div>
@@ -191,10 +283,10 @@ export function LiveMonitoringView({
               key={key}
               type="button"
               onClick={() => setShowAxes((prev) => ({ ...prev, [key]: !prev[key] }))}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`btn-tactile px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
                 showAxes[key]
                   ? 'border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300'
-                  : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                  : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/40'
               }`}
             >
               {key === 'recon' ? t.live.tcnReconBtn : `${key.toUpperCase()}${t.live.axisSuffix}`}
@@ -203,8 +295,21 @@ export function LiveMonitoringView({
 
           <button
             type="button"
+            onClick={handleToggleCanonicalInspector}
+            className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
+              canonicalOpen
+                ? 'border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Braces className="w-3.5 h-3.5" />
+            <span>{canonicalOpen ? t.live.hideWindowBtn : t.live.inspectWindowBtn}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onTogglePause}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             <span>{paused ? t.live.resume : t.live.pause}</span>
@@ -212,9 +317,154 @@ export function LiveMonitoringView({
         </div>
       </div>
 
+      {/* Collapsible Canonical Tri-Axial Window Inspector */}
+      <AnimatePresence initial={false}>
+        {canonicalOpen && (
+          <motion.section
+            key="canonical-window-inspector"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.26, ease: EASE_CALIBRATED }}
+            className="overflow-hidden"
+          >
+            <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Braces className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {t.live.canonicalWindowTitle}
+                  </h3>
+                </div>
+                {canonicalWindow && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadCanonicalJson}
+                    className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap self-start sm:self-auto"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{t.live.downloadJsonBtn}</span>
+                  </button>
+                )}
+              </div>
+
+              {canonicalLoading && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" aria-busy="true">
+                  <div className="h-10 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                  <div className="h-10 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                  <div className="h-10 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                  <div className="h-10 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                </div>
+              )}
+
+              {canonicalError && (
+                <p className="text-xs text-rose-600 dark:text-rose-400">{canonicalError}</p>
+              )}
+
+              {canonicalWindow && !canonicalLoading && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-3 text-xs">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">schemaVersion</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        v{canonicalWindow.schemaVersion}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">windowId</span>
+                      <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                        {canonicalWindow.windowId}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">deviceId</span>
+                      <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                        {canonicalWindow.deviceId}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">sensorId</span>
+                      <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                        {canonicalWindow.sensorId}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">sessionId</span>
+                      <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                        {canonicalWindow.sessionId}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">timestamp</span>
+                      <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                        {canonicalWindow.timestamp}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">sampleRateHz</span>
+                      <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {canonicalWindow.sampleRateHz} Hz
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">sampleCount</span>
+                      <span className="font-mono tabular-nums font-semibold text-cyan-600 dark:text-cyan-400">
+                        {canonicalWindow.sampleCount} (x:{canonicalWindow.samples.x.length} / y:
+                        {canonicalWindow.samples.y.length} / z:{canonicalWindow.samples.z.length})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">unit</span>
+                      <span className="font-mono text-slate-800 dark:text-slate-200">
+                        {formatAccelerationUnitForDisplay(canonicalWindow.unit)} ({canonicalWindow.unit})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">source</span>
+                      <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                        {canonicalWindow.source}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border-t border-slate-200 dark:border-slate-800 pt-3">
+                    <table className="w-full text-left border-collapse text-xs font-mono tabular-nums">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                          <th className="py-1.5 pr-4 font-medium">Index</th>
+                          <th className="py-1.5 pr-4 font-medium text-right">X (m/s²)</th>
+                          <th className="py-1.5 pr-4 font-medium text-right">Y (m/s²)</th>
+                          <th className="py-1.5 font-medium text-right">Z (m/s²)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {canonicalWindow.samples.x.slice(0, 8).map((vx, i) => (
+                          <tr key={i}>
+                            <td className="py-1.5 pr-4 text-slate-500 dark:text-slate-400">#{i}</td>
+                            <td className="py-1.5 pr-4 text-right text-cyan-600 dark:text-cyan-400">
+                              {vx.toFixed(4)}
+                            </td>
+                            <td className="py-1.5 pr-4 text-right text-emerald-600 dark:text-emerald-400">
+                              {canonicalWindow.samples.y[i].toFixed(4)}
+                            </td>
+                            <td className="py-1.5 text-right text-amber-600 dark:text-amber-400">
+                              {canonicalWindow.samples.z[i].toFixed(4)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
       {/* Waveform + FFT Split */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -242,7 +492,7 @@ export function LiveMonitoringView({
           </div>
         </div>
 
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 flex flex-col justify-between space-y-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
@@ -288,8 +538,8 @@ export function LiveMonitoringView({
       </div>
 
       {/* Fault Injection Console & Benchmark Analyzer */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+      <ScrollReveal delay={0.05} className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Zap className="w-4 h-4 text-amber-500" />
@@ -372,19 +622,39 @@ export function LiveMonitoringView({
             />
           </div>
 
-          {injectError && (
-            <p className="text-xs text-rose-600 dark:text-rose-400">{injectError}</p>
-          )}
-          {injectStatus && (
-            <p className="text-xs text-emerald-600 dark:text-emerald-400">{injectStatus}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {injectError && (
+              <motion.p
+                key="inject-err"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+                className="text-xs text-rose-600 dark:text-rose-400"
+              >
+                {injectError}
+              </motion.p>
+            )}
+            {injectStatus && (
+              <motion.p
+                key="inject-ok"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+                className="text-xs text-emerald-600 dark:text-emerald-400"
+              >
+                {injectStatus}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
           <div className="flex items-center gap-2.5 flex-wrap">
             <button
               type="button"
               disabled={injectBusy}
               onClick={() => handleInjectFault(faultMode, intensity)}
-              className="px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="btn-tactile px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               {injectBusy ? t.live.applying : t.live.applyFault}
             </button>
@@ -392,14 +662,14 @@ export function LiveMonitoringView({
               type="button"
               disabled={injectBusy}
               onClick={() => handleInjectFault('healthy', 0)}
-              className="px-4 py-2 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="btn-tactile px-4 py-2 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               {t.live.resetHealthy}
             </button>
           </div>
         </div>
 
-        <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-cyan-500" />
@@ -443,7 +713,7 @@ export function LiveMonitoringView({
               <button
                 type="button"
                 onClick={handleLoadSampleArray}
-                className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
+                className="btn-tactile text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:underline whitespace-nowrap"
               >
                 {t.live.loadSampleBtn}
               </button>
@@ -458,42 +728,87 @@ export function LiveMonitoringView({
             />
           </div>
 
-          {benchmarkError && (
-            <p className="text-xs text-rose-600 dark:text-rose-400">{benchmarkError}</p>
-          )}
-
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <button
-              type="button"
-              disabled={benchmarkBusy}
-              onClick={handleRunBenchmark}
-              className="px-4 py-2 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
-            >
-              {benchmarkBusy ? t.live.analyzing : t.live.analyzeWindowBtn}
-            </button>
-
-            {benchmarkResult && (
-              <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
-                <span>
-                  {t.live.residualOut}:{' '}
-                  <strong className="text-slate-900 dark:text-slate-100">
-                    {benchmarkResult.analysis.rawResidual.toFixed(3)}
-                  </strong>
-                </span>
-                <span>
-                  {t.live.hiOut}:{' '}
-                  <strong className="text-slate-900 dark:text-slate-100">
-                    {benchmarkResult.analysis.ewmaEquivalentHi.toFixed(3)}
-                  </strong>
-                </span>
-                <SeverityIndicator
-                  severity={benchmarkResult.analysis.severity as TelemetryFrame['metrics']['severity']}
-                />
-              </div>
+          <AnimatePresence initial={false}>
+            {benchmarkError && (
+              <motion.p
+                key="bench-err"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+                className="text-xs text-rose-600 dark:text-rose-400"
+              >
+                {benchmarkError}
+              </motion.p>
             )}
+          </AnimatePresence>
+
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={benchmarkBusy}
+                onClick={handleRunBenchmark}
+                className="btn-tactile px-4 py-2 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
+              >
+                {benchmarkBusy ? t.live.analyzing : t.live.analyzeWindowBtn}
+              </button>
+              <button
+                type="button"
+                disabled={benchmarkBusy}
+                onClick={handleAnalyzeCanonicalWindow}
+                className="btn-tactile px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                {t.live.analyzeCanonicalBtn}
+              </button>
+            </div>
+
+            <AnimatePresence mode="wait">
+              {benchmarkResult && (
+                <motion.div
+                  key={`${benchmarkResult.analysis.rawResidual}-${benchmarkResult.analysis.sampleCount ?? 0}`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE_CALIBRATED }}
+                  className="flex items-center gap-4 text-xs font-mono tabular-nums flex-wrap pt-2 border-t border-slate-200 dark:border-slate-800 w-full"
+                >
+                  <span>
+                    {t.live.residualOut}:{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {benchmarkResult.analysis.rawResidual.toFixed(3)}
+                    </strong>
+                  </span>
+                  <span>
+                    {t.live.hiOut}:{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {benchmarkResult.analysis.ewmaEquivalentHi.toFixed(3)}
+                    </strong>
+                  </span>
+                  {benchmarkResult.analysis.sampleCount !== undefined && (
+                    <span className="text-slate-500 dark:text-slate-400">
+                      n={benchmarkResult.analysis.sampleCount}
+                    </span>
+                  )}
+                  {benchmarkResult.analysis.source && (
+                    <span className="text-amber-600 dark:text-amber-400">
+                      {benchmarkResult.analysis.source}
+                    </span>
+                  )}
+                  {benchmarkResult.analysis.singleAxisOnly && (
+                    <span className="text-amber-600 dark:text-amber-400">
+                      1-axis (X)
+                    </span>
+                  )}
+                  <SeverityIndicator
+                    severity={benchmarkResult.analysis.severity as TelemetryFrame['metrics']['severity']}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
-      </div>
-    </div>
+      </ScrollReveal>
+    </FadeShiftBlock>
   );
 }

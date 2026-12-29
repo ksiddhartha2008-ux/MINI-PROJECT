@@ -18,6 +18,7 @@ import {
   toAnomalyAlert,
 } from '../shared/contracts';
 import { buildHistoricalSeries, type LongitudinalPoint } from '../shared/dsp';
+import { assertIndependentTriAxialSamples } from '../shared/telemetry';
 import {
   acknowledgeAlertAndAuditAdmin,
   fetchFaultAlertsAdmin,
@@ -83,7 +84,14 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
   app.use(requestCorrelationMiddleware);
   app.use(createCorsMiddleware());
   app.use(securityHeadersMiddleware);
-  app.use(express.json({ limit: '64kb' }));
+  const jsonDefault = express.json({ limit: '64kb' });
+  const jsonTelemetryWindow = express.json({ limit: '256kb' });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/api/telemetry/analyze-window') {
+      return jsonTelemetryWindow(req, res, next);
+    }
+    return jsonDefault(req, res, next);
+  });
 
   app.use('/api', (req: AuthenticatedRequest, res, next) => {
     const startMs = Date.now();
@@ -257,6 +265,18 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
     return res.json(snapshot);
   });
 
+  app.get('/api/coils/:coilId/telemetry/window', apiReadLimiter, (req, res) => {
+    const coilId = req.params.coilId;
+    if (!ID_PATTERN.test(coilId) || !engine.hasCoil(coilId)) {
+      return res.status(404).json({ error: 'Unknown gradient coil identifier' });
+    }
+    const win = engine.getCanonicalWindow(coilId);
+    if (!win) {
+      return res.status(404).json({ error: 'Canonical telemetry window unavailable' });
+    }
+    return res.json(win);
+  });
+
   async function buildHistoryResponse(coilId: string, rawRange: string) {
     const range: '24H' | '7D' | '30D' | '90D' =
       rawRange === '24H' || rawRange === '7D' || rawRange === '30D' || rawRange === '90D'
@@ -381,13 +401,35 @@ export async function createCoilGuardServer(options: CreateServerOptions = {}): 
           error: parsed.error.issues[0]?.message ?? 'Invalid analysis request payload',
         });
       }
-      const { coilId, preset = 'nasa_ims_bearing', customSamples } = parsed.data;
+      const { coilId, preset = 'nasa_ims_bearing', customSamples, telemetryWindow } = parsed.data;
       if (!engine.hasCoil(coilId)) {
         return res.status(404).json({ error: 'Unknown gradient coil identifier' });
       }
 
-      const analysis = await engine.analyzeBenchmark(coilId, preset, customSamples);
-      const presetName = customSamples ? 'custom_window' : preset;
+      if (telemetryWindow) {
+        try {
+          assertIndependentTriAxialSamples(telemetryWindow.samples);
+        } catch (err) {
+          return res.status(400).json({
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Tri-axial samples failed axis independence check',
+          });
+        }
+      }
+
+      const analysis = await engine.analyzeBenchmark(
+        coilId,
+        preset,
+        customSamples,
+        telemetryWindow
+      );
+      const presetName = telemetryWindow
+        ? 'canonical_window'
+        : customSamples
+        ? 'custom_window_single_axis'
+        : preset;
 
       if (
         !skipFirestore &&
