@@ -55,8 +55,8 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       const copy = TRANSLATIONS[getBoundaryLanguage()].errorBoundary;
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#07090E] p-6">
-          <div className="max-w-lg w-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-6">
+        <div className="min-h-screen flex items-center justify-center luminous-canvas p-6">
+          <div className="max-w-lg w-full luminous-panel rounded-[20px] p-6">
             <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400 mb-3">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
@@ -69,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={this.handleReset}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-cyan-600 hover:bg-cyan-500 text-white transition-colors"
+              className="btn-primary-fluid inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl text-white"
             >
               <RotateCcw className="w-4 h-4" />
               {copy.reloadButton}

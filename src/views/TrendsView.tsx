@@ -176,16 +176,16 @@ export function TrendsView({
 
   return (
     <FadeShiftBlock key={coil.coilId} className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/75 dark:border-slate-800/75">
         <div>
-          <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-[22px] font-semibold text-slate-900 dark:text-white">
             {t.trends.titlePrefix} · {coil.name}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{t.trends.subtitle}</p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md">
+          <div className="flex items-center gap-1 p-1 fluid-segment-track rounded-2xl">
             {(['24H', '7D', '30D', '90D'] as const).map((r) => {
               const active = range === r;
               return (
@@ -193,9 +193,9 @@ export function TrendsView({
                   key={r}
                   type="button"
                   onClick={() => setRange(r)}
-                  className={`relative px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  className={`relative px-3 py-1.5 text-xs font-medium rounded-xl transition-colors whitespace-nowrap ${
                     active
-                      ? 'text-slate-900 dark:text-slate-100'
+                      ? 'text-slate-900 dark:text-white'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
@@ -204,7 +204,7 @@ export function TrendsView({
                       layoutId="trends-range-pill"
                       transition={SPRING_TACTILE}
                       aria-hidden="true"
-                      className="absolute inset-0 rounded bg-white dark:bg-slate-800 shadow-xs border border-slate-200/70 dark:border-slate-700/70"
+                      className="absolute inset-0 rounded-xl fluid-segment-thumb"
                     />
                   )}
                   <span className="relative z-10">{r}</span>
@@ -217,7 +217,7 @@ export function TrendsView({
             type="button"
             disabled={saving}
             onClick={handleSaveSnapshot}
-            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="btn-primary-fluid inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
           >
             <Camera className="w-3.5 h-3.5" />
             <span>{saving ? t.trends.saving : t.trends.saveSnapshot}</span>
@@ -226,7 +226,7 @@ export function TrendsView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/75 dark:bg-slate-900/65 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{t.trends.exportCsv}</span>
@@ -262,8 +262,8 @@ export function TrendsView({
       </AnimatePresence>
 
       <ScrollReveal className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
             {t.trends.healthCurveTitle} ({range})
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
@@ -272,8 +272,8 @@ export function TrendsView({
           <HealthTrajectoryChart data={series} isDark={isDark} />
         </div>
 
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
             {t.trends.residualCompareTitle} ({range})
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 font-mono tabular-nums">
@@ -292,7 +292,7 @@ export function TrendsView({
 
       <ScrollReveal
         delay={0.06}
-        className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+        className="luminous-panel card-interactive rounded-[20px] p-5"
       >
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           {t.trends.snapshotsTitle}
@@ -346,7 +346,7 @@ export function TrendsView({
                   type="button"
                   disabled={loadingMore}
                   onClick={handleLoadMoreSnapshots}
-                  className="btn-tactile px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  className="btn-tactile px-4 py-1.5 rounded-xl bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-50"
                 >
                   {loadingMore ? '...' : t.trends.loadMore}
                 </button>

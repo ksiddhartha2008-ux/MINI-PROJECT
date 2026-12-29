@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
@@ -11,6 +11,7 @@ import type {
   AuditLogRecord,
   CoilAssetRecord,
   FaultAlertRecord,
+  TelemetryFrame,
   ThresholdConfigRecord,
   UserRole,
 } from './shared/schemas';
@@ -31,27 +32,33 @@ import {
 } from './lib/api-client';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { EASE_CALIBRATED, ScrollToTopButton } from './components/MotionPrimitives';
-import { Sidebar, type NavTab } from './components/Sidebar';
+import {
+  EASE_CALIBRATED,
+  PAGE_SHIFT_VARIANTS,
+  ScrollToTopButton,
+} from './components/MotionPrimitives';
+import { NAV_ORDER, Sidebar, type NavTab } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OverviewView } from './views/OverviewView';
 
+const loadLiveMonitoring = () => import('./views/LiveMonitoringView');
+const loadTrends = () => import('./views/TrendsView');
+const loadAlerts = () => import('./views/AlertsView');
+const loadSettings = () => import('./views/SettingsView');
+
 const LiveMonitoringView = lazy(() =>
-  import('./views/LiveMonitoringView').then((m) => ({ default: m.LiveMonitoringView }))
+  loadLiveMonitoring().then((m) => ({ default: m.LiveMonitoringView }))
 );
-const TrendsView = lazy(() =>
-  import('./views/TrendsView').then((m) => ({ default: m.TrendsView }))
-);
-const AlertsView = lazy(() =>
-  import('./views/AlertsView').then((m) => ({ default: m.AlertsView }))
-);
-const SettingsView = lazy(() =>
-  import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
-);
+const TrendsView = lazy(() => loadTrends().then((m) => ({ default: m.TrendsView })));
+const AlertsView = lazy(() => loadAlerts().then((m) => ({ default: m.AlertsView })));
+const SettingsView = lazy(() => loadSettings().then((m) => ({ default: m.SettingsView })));
 
 function CoilGuardWorkspace() {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [tabDirection, setTabDirection] = useState<number>(1);
+  const prevTabRef = useRef<NavTab>('overview');
+
   const [selectedCoilId, setSelectedCoilId] = useState<string>(SEED_COILS[0].coilId);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [streamPaused, setStreamPaused] = useState(false);
@@ -72,6 +79,56 @@ function CoilGuardWorkspace() {
   const [overviewHistory, setOverviewHistory] = useState<LongitudinalPoint[]>(() =>
     buildHistoricalSeries(SEED_COILS[0].coilId, '24H', SEED_COILS[0].latestHealthIndex)
   );
+
+  // Preload lazy route chunks during browser idle time for zero-flash ColorOS tab transitions
+  useEffect(() => {
+    const prefetch = () => {
+      void loadLiveMonitoring();
+      void loadTrends();
+      void loadAlerts();
+      void loadSettings();
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void) => number })
+      .requestIdleCallback;
+    if (ric) {
+      const id = ric(prefetch);
+      return () => {
+        (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(prefetch, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleSelectTab = useCallback((nextTab: NavTab) => {
+    const prevIdx = NAV_ORDER.indexOf(prevTabRef.current);
+    const nextIdx = NAV_ORDER.indexOf(nextTab);
+    if (nextIdx !== prevIdx) {
+      setTabDirection(nextIdx > prevIdx ? 1 : -1);
+      prevTabRef.current = nextTab;
+    }
+    setActiveTab(nextTab);
+  }, []);
+
+  const handleSelectCoil = useCallback((coilId: string) => {
+    setSelectedCoilId(coilId);
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setIsDark((d) => !d);
+  }, []);
+
+  const handleTogglePause = useCallback(() => {
+    setStreamPaused((p) => !p);
+  }, []);
+
+  const handleOpenMobileNav = useCallback(() => {
+    setMobileNavOpen(true);
+  }, []);
+
+  const handleCloseMobileNav = useCallback(() => {
+    setMobileNavOpen(false);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -106,7 +163,7 @@ function CoilGuardWorkspace() {
       const mappedTab = TAB_KEYS[event.key];
       if (mappedTab) {
         event.preventDefault();
-        setActiveTab(mappedTab);
+        handleSelectTab(mappedTab);
         return;
       }
 
@@ -129,7 +186,7 @@ function CoilGuardWorkspace() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab]);
+  }, [activeTab, handleSelectTab]);
 
   useEffect(() => {
     let active = true;
@@ -216,6 +273,13 @@ function CoilGuardWorkspace() {
     Boolean(userUid)
   );
 
+  const handleFrameUpdated = useCallback(
+    (updated: TelemetryFrame) => {
+      setFrame(updated);
+    },
+    [setFrame]
+  );
+
   // Reflect live WebSocket telemetry metrics onto active coil summary
   const mergedCoils = useMemo(() => {
     if (!frame) return coils;
@@ -282,7 +346,7 @@ function CoilGuardWorkspace() {
     []
   );
 
-  async function handleSignIn() {
+  const handleSignIn = useCallback(async () => {
     setAuthError(null);
     setAuthBusy(true);
     try {
@@ -292,9 +356,9 @@ function CoilGuardWorkspace() {
     } finally {
       setAuthBusy(false);
     }
-  }
+  }, []);
 
-  async function handleSignOut() {
+  const handleSignOut = useCallback(async () => {
     setAuthError(null);
     setAuthBusy(true);
     try {
@@ -304,20 +368,20 @@ function CoilGuardWorkspace() {
     } finally {
       setAuthBusy(false);
     }
-  }
+  }, []);
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex bg-slate-50 dark:bg-[#07090E] text-slate-900 dark:text-slate-100 transition-colors duration-200">
+      <div className="min-h-screen flex luminous-canvas text-slate-900 dark:text-slate-100">
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={handleSelectTab}
           coils={mergedCoils}
           selectedCoilId={activeCoil.coilId}
-          onSelectCoil={setSelectedCoilId}
+          onSelectCoil={handleSelectCoil}
           openAlertCount={openAlertCount}
           mobileOpen={mobileNavOpen}
-          onCloseMobile={() => setMobileNavOpen(false)}
+          onCloseMobile={handleCloseMobileNav}
           userRole={userRole}
           userEmail={userEmail}
         />
@@ -327,12 +391,12 @@ function CoilGuardWorkspace() {
             activeTab={activeTab}
             coils={mergedCoils}
             selectedCoilId={activeCoil.coilId}
-            onSelectCoil={setSelectedCoilId}
+            onSelectCoil={handleSelectCoil}
             wsConnected={connected}
             authenticated={Boolean(userUid)}
             isDark={isDark}
-            onToggleTheme={() => setIsDark((d) => !d)}
-            onOpenMobileNav={() => setMobileNavOpen(true)}
+            onToggleTheme={handleToggleTheme}
+            onOpenMobileNav={handleOpenMobileNav}
             userEmail={userEmail}
             userRole={userRole}
             onSignIn={handleSignIn}
@@ -340,22 +404,22 @@ function CoilGuardWorkspace() {
             authBusy={authBusy}
           />
 
-          <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4">
+          <main className="flex-1 p-4 lg:p-7 max-w-[1440px] w-full mx-auto space-y-5 overflow-x-clip">
             <AnimatePresence initial={false}>
               {authError && (
                 <motion.div
                   key="auth-error"
-                  initial={{ opacity: 0, y: -8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.2, ease: EASE_CALIBRATED }}
-                  className="border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs rounded-md px-4 py-2.5 flex items-center justify-between gap-4"
+                  initial={{ opacity: 0, y: -10, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.985 }}
+                  transition={{ duration: 0.24, ease: EASE_CALIBRATED }}
+                  className="luminous-panel border-rose-500/35 bg-rose-50/85 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 text-xs rounded-2xl px-4 py-3 flex items-center justify-between gap-4"
                 >
                   <span>{authError}</span>
                   <button
                     type="button"
                     onClick={() => setAuthError(null)}
-                    className="btn-tactile underline shrink-0"
+                    className="btn-tactile underline shrink-0 font-medium"
                   >
                     {t.common.dismiss}
                   </button>
@@ -367,11 +431,11 @@ function CoilGuardWorkspace() {
               {wsError && !connected && (
                 <motion.div
                   key="ws-error"
-                  initial={{ opacity: 0, y: -8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.2, ease: EASE_CALIBRATED }}
-                  className="border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs rounded-md px-4 py-2"
+                  initial={{ opacity: 0, y: -10, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.985 }}
+                  transition={{ duration: 0.24, ease: EASE_CALIBRATED }}
+                  className="luminous-panel border-amber-500/35 bg-amber-50/85 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 text-xs rounded-2xl px-4 py-2.5"
                 >
                   {wsError}
                 </motion.div>
@@ -381,20 +445,22 @@ function CoilGuardWorkspace() {
             <Suspense
               fallback={
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4" aria-busy="true">
-                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
-                  <div className="h-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] animate-pulse" />
+                  <div className="h-28 rounded-[20px] luminous-panel animate-pulse" />
+                  <div className="h-28 rounded-[20px] luminous-panel animate-pulse" />
+                  <div className="h-28 rounded-[20px] luminous-panel animate-pulse" />
+                  <div className="h-28 rounded-[20px] luminous-panel animate-pulse" />
                 </div>
               }
             >
-              <AnimatePresence mode="wait" initial={false}>
+              <AnimatePresence mode="wait" custom={tabDirection} initial={false}>
                 <motion.div
                   key={activeTab}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: EASE_CALIBRATED }}
+                  custom={tabDirection}
+                  variants={PAGE_SHIFT_VARIANTS}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  transition={{ duration: 0.28, ease: EASE_CALIBRATED }}
                   className="w-full"
                 >
                   {activeTab === 'overview' && (
@@ -404,7 +470,7 @@ function CoilGuardWorkspace() {
                       history={overviewHistory}
                       alerts={alerts}
                       isDark={isDark}
-                      onNavigate={setActiveTab}
+                      onNavigate={handleSelectTab}
                     />
                   )}
 
@@ -413,8 +479,8 @@ function CoilGuardWorkspace() {
                       coil={activeCoil}
                       frame={frame}
                       paused={streamPaused}
-                      onTogglePause={() => setStreamPaused((p) => !p)}
-                      onFrameUpdated={(updated) => setFrame(updated)}
+                      onTogglePause={handleTogglePause}
+                      onFrameUpdated={handleFrameUpdated}
                       isDark={isDark}
                       userRole={userRole}
                       userUid={userUid}
@@ -453,7 +519,7 @@ function CoilGuardWorkspace() {
                       userRole={userRole}
                       userUid={userUid}
                       userEmail={userEmail}
-                      onThresholdsApplied={(updated) => setFrame(updated)}
+                      onThresholdsApplied={handleFrameUpdated}
                     />
                   )}
                 </motion.div>

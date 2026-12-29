@@ -40,7 +40,7 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
 
   return (
     <div
-      className="card-interactive flex flex-col justify-between h-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+      className="luminous-panel card-interactive flex flex-col justify-between h-full rounded-[20px] p-5"
       data-testid="coil-schematic"
     >
       <div className="flex items-start justify-between gap-4 mb-3">
@@ -49,7 +49,8 @@ export const CoilAssemblySchematic = memo(function CoilAssemblySchematic({
             {t.schematic.title}
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {coilName} · B₀ = {fieldStrengthTesla.toFixed(1)} T · F = J × B₀
+            {coilName} · <span className="whitespace-nowrap">B₀ = {fieldStrengthTesla.toFixed(1)} T</span> ·{' '}
+            <span className="whitespace-nowrap">F = J × B₀</span>
           </p>
         </div>
         <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">

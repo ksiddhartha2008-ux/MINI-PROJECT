@@ -147,8 +147,8 @@ export function SettingsView({
 
   return (
     <FadeShiftBlock key={coil.coilId} className="space-y-6">
-      <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+      <div className="pb-4 border-b border-slate-200/75 dark:border-slate-800/75">
+        <h2 className="text-[22px] font-semibold text-slate-900 dark:text-white">
           {t.settings.title}
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{t.settings.subtitle}</p>
@@ -158,7 +158,7 @@ export function SettingsView({
         {/* Threshold Configuration Form */}
         <form
           onSubmit={handleSaveThresholds}
-          className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4"
+          className="luminous-panel card-interactive rounded-[20px] p-5 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -186,7 +186,7 @@ export function SettingsView({
                 step="0.01"
                 value={early}
                 onChange={(e) => setEarly(e.target.value)}
-                className="w-full font-mono tabular-nums text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full font-mono tabular-nums text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
 
@@ -203,7 +203,7 @@ export function SettingsView({
                 step="0.01"
                 value={moderate}
                 onChange={(e) => setModerate(e.target.value)}
-                className="w-full font-mono tabular-nums text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full font-mono tabular-nums text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
 
@@ -220,7 +220,7 @@ export function SettingsView({
                 step="0.01"
                 value={critical}
                 onChange={(e) => setCritical(e.target.value)}
-                className="w-full font-mono tabular-nums text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full font-mono tabular-nums text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
@@ -239,7 +239,7 @@ export function SettingsView({
                 step="0.01"
                 value={lambda}
                 onChange={(e) => setLambda(e.target.value)}
-                className="w-full font-mono tabular-nums text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full font-mono tabular-nums text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
 
@@ -254,7 +254,7 @@ export function SettingsView({
                 id="thresh-window"
                 value={windowSamples}
                 onChange={(e) => setWindowSamples(Number(e.target.value) as 512 | 1024 | 2048)}
-                className="w-full font-mono text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full font-mono text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
               >
                 <option value={512}>512 samples (25.6 ms)</option>
                 <option value={1024}>1024 samples (51.2 ms)</option>
@@ -293,7 +293,7 @@ export function SettingsView({
           <button
             type="submit"
             disabled={saving}
-            className="btn-tactile inline-flex items-center gap-2 px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50"
+            className="btn-primary-fluid inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             <span>{saving ? t.settings.saving : t.settings.saveThresholds}</span>
@@ -301,7 +301,7 @@ export function SettingsView({
         </form>
 
         {/* RBAC Role Governance */}
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-cyan-500" />
@@ -360,7 +360,7 @@ export function SettingsView({
                     disabled={u.uid === userUid}
                     title={u.uid === userUid ? t.settings.selfRoleDisabledTitle : undefined}
                     onChange={(e) => handleRoleChange(u.uid, e.target.value as UserRole)}
-                    className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <option value="viewer">{t.settings.roles.viewer}</option>
                     <option value="engineer">{t.settings.roles.engineer}</option>
@@ -376,7 +376,7 @@ export function SettingsView({
       {/* Immutable Engineering Audit Log */}
       <ScrollReveal
         delay={0.05}
-        className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5"
+        className="luminous-panel card-interactive rounded-[20px] p-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -394,7 +394,7 @@ export function SettingsView({
               value={auditSearch}
               onChange={(e) => setAuditSearch(e.target.value)}
               placeholder={t.settings.auditSearchPlaceholder}
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl text-slate-900 dark:text-slate-100"
             />
           </div>
         </div>

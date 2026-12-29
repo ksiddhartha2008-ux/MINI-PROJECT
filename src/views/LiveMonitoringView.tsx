@@ -257,10 +257,10 @@ export function LiveMonitoringView({
   return (
     <FadeShiftBlock key={coil.coilId} className="space-y-6">
       {/* Live Stream Ribbon */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200/75 dark:border-slate-800/75">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-[22px] font-semibold text-slate-900 dark:text-white">
               {coil.name} · {t.live.liveDspSuffix}
             </h2>
             {frame && <SeverityIndicator severity={frame.metrics.severity} />}
@@ -277,16 +277,16 @@ export function LiveMonitoringView({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap shrink-0">
           {(['x', 'y', 'z', 'recon'] as const).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setShowAxes((prev) => ({ ...prev, [key]: !prev[key] }))}
-              className={`btn-tactile px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`btn-tactile px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                 showAxes[key]
-                  ? 'border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300'
-                  : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  ? 'border-cyan-500/55 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                  : 'border-slate-200/80 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 hover:bg-slate-200/40 dark:hover:bg-slate-800/50'
               }`}
             >
               {key === 'recon' ? t.live.tcnReconBtn : `${key.toUpperCase()}${t.live.axisSuffix}`}
@@ -296,10 +296,10 @@ export function LiveMonitoringView({
           <button
             type="button"
             onClick={handleToggleCanonicalInspector}
-            className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
               canonicalOpen
-                ? 'border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                ? 'border-cyan-500/55 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300'
+                : 'border-slate-200/80 dark:border-slate-700/80 bg-white/75 dark:bg-slate-900/65 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80'
             }`}
           >
             <Braces className="w-3.5 h-3.5" />
@@ -309,7 +309,7 @@ export function LiveMonitoringView({
           <button
             type="button"
             onClick={onTogglePause}
-            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/75 dark:bg-slate-900/65 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors whitespace-nowrap"
           >
             {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             <span>{paused ? t.live.resume : t.live.pause}</span>
@@ -322,17 +322,17 @@ export function LiveMonitoringView({
         {canonicalOpen && (
           <motion.section
             key="canonical-window-inspector"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.26, ease: EASE_CALIBRATED }}
+            initial={{ opacity: 0, height: 0, scale: 0.99 }}
+            animate={{ opacity: 1, height: 'auto', scale: 1 }}
+            exit={{ opacity: 0, height: 0, scale: 0.99 }}
+            transition={{ duration: 0.3, ease: EASE_CALIBRATED }}
             className="overflow-hidden"
           >
-            <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+            <div className="luminous-panel rounded-[20px] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Braces className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                     {t.live.canonicalWindowTitle}
                   </h3>
                 </div>
@@ -340,7 +340,7 @@ export function LiveMonitoringView({
                   <button
                     type="button"
                     onClick={handleDownloadCanonicalJson}
-                    className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap self-start sm:self-auto"
+                    className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/60 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 whitespace-nowrap self-start sm:self-auto"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>{t.live.downloadJsonBtn}</span>
@@ -363,16 +363,16 @@ export function LiveMonitoringView({
 
               {canonicalWindow && !canonicalLoading && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-3 text-xs">
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-x-5 gap-y-3 text-xs">
                     <div>
                       <span className="text-slate-500 dark:text-slate-400 block">schemaVersion</span>
                       <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                         v{canonicalWindow.schemaVersion}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-slate-500 dark:text-slate-400 block">windowId</span>
-                      <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                      <span className="font-mono text-slate-800 dark:text-slate-200 truncate block" title={canonicalWindow.windowId}>
                         {canonicalWindow.windowId}
                       </span>
                     </div>
@@ -464,10 +464,10 @@ export function LiveMonitoringView({
 
       {/* Waveform + FFT Split */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 {t.live.waveformTitle}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -481,7 +481,7 @@ export function LiveMonitoringView({
 
           <TriAxialWaveformChart waveform={waveform} isDark={isDark} showAxes={showAxes} />
 
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="pt-2 border-t border-slate-200/75 dark:border-slate-800/75">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
               <span>{t.live.pointResidualLabel}</span>
               <span className="font-mono tabular-nums">
@@ -492,7 +492,7 @@ export function LiveMonitoringView({
           </div>
         </div>
 
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 flex flex-col justify-between space-y-4">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5 flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
@@ -539,11 +539,11 @@ export function LiveMonitoringView({
 
       {/* Fault Injection Console & Benchmark Analyzer */}
       <ScrollReveal delay={0.05} className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Zap className="w-4 h-4 text-amber-500" />
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 {t.live.faultSimTitle}
               </h3>
             </div>
@@ -564,7 +564,7 @@ export function LiveMonitoringView({
                 id="fault-mode-select"
                 value={faultMode}
                 onChange={(e) => setFaultMode(e.target.value as FaultMode)}
-                className="w-full text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
               >
                 <option value="healthy">{t.live.faultOptions.healthy}</option>
                 <option value="epoxies_delamination">
@@ -588,7 +588,7 @@ export function LiveMonitoringView({
                 id="fault-axis-select"
                 value={faultAxis}
                 onChange={(e) => setFaultAxis(e.target.value as CoilAxis)}
-                className="w-full text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+                className="w-full text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-900 dark:text-slate-100"
               >
                 <option value="X">{t.live.axisOptions.X}</option>
                 <option value="Y">{t.live.axisOptions.Y}</option>
@@ -654,7 +654,7 @@ export function LiveMonitoringView({
               type="button"
               disabled={injectBusy}
               onClick={() => handleInjectFault(faultMode, intensity)}
-              className="btn-tactile px-4 py-2 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="btn-primary-fluid px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
             >
               {injectBusy ? t.live.applying : t.live.applyFault}
             </button>
@@ -662,14 +662,14 @@ export function LiveMonitoringView({
               type="button"
               disabled={injectBusy}
               onClick={() => handleInjectFault('healthy', 0)}
-              className="btn-tactile px-4 py-2 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="btn-tactile px-4 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/65 dark:bg-slate-900/55 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/75 disabled:opacity-50 whitespace-nowrap"
             >
               {t.live.resetHealthy}
             </button>
           </div>
         </div>
 
-        <div className="card-interactive border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] rounded-lg p-5 space-y-4">
+        <div className="luminous-panel card-interactive rounded-[20px] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-cyan-500" />
@@ -693,7 +693,7 @@ export function LiveMonitoringView({
               id="benchmark-preset-select"
               value={preset}
               onChange={(e) => setPreset(e.target.value as BenchmarkPreset)}
-              className="w-full text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+              className="w-full text-xs bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
             >
               <option value="nominal_epi">{t.live.presets.nominal_epi}</option>
               <option value="nasa_ims_bearing">{t.live.presets.nasa_ims_bearing}</option>
@@ -724,7 +724,7 @@ export function LiveMonitoringView({
               value={customInput}
               onChange={(e) => setCustomInput(e.target.value)}
               placeholder={t.live.customSamplesPlaceholder}
-              className="w-full text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100"
+              className="w-full text-xs font-mono bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3.5 py-2 text-slate-900 dark:text-slate-100"
             />
           </div>
 
@@ -749,7 +749,7 @@ export function LiveMonitoringView({
                 type="button"
                 disabled={benchmarkBusy}
                 onClick={handleRunBenchmark}
-                className="btn-tactile px-4 py-2 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
+                className="btn-tactile px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
               >
                 {benchmarkBusy ? t.live.analyzing : t.live.analyzeWindowBtn}
               </button>
@@ -757,7 +757,7 @@ export function LiveMonitoringView({
                 type="button"
                 disabled={benchmarkBusy}
                 onClick={handleAnalyzeCanonicalWindow}
-                className="btn-tactile px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="btn-tactile px-3.5 py-2 rounded-xl bg-white/75 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 {t.live.analyzeCanonicalBtn}
               </button>

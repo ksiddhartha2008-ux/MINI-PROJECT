@@ -70,7 +70,7 @@ export const HealthTrajectoryChart = memo(function HealthTrajectoryChart({
               color: c.tooltipText,
               fontSize: '12px',
               fontFamily: 'JetBrains Mono, monospace',
-              borderRadius: '6px',
+              borderRadius: '12px',
             }}
           />
           <ReferenceLine
@@ -90,7 +90,7 @@ export const HealthTrajectoryChart = memo(function HealthTrajectoryChart({
             strokeDasharray="4 4"
             label={{
               value: t.charts.criticalLimit,
-              position: 'insideBottomRight',
+              position: 'insideTopRight',
               fill: '#EF4444',
               fontSize: 10,
             }}
@@ -226,7 +226,7 @@ export const ResidualBurstChart = memo(function ResidualBurstChart({
               color: c.tooltipText,
               fontSize: '12px',
               fontFamily: 'JetBrains Mono, monospace',
-              borderRadius: '6px',
+              borderRadius: '12px',
             }}
           />
           <Bar

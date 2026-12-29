@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, memo, useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -7,25 +7,52 @@ import {
 } from 'motion/react';
 import { ArrowUp } from 'lucide-react';
 
-/** Calibrated instrument settling curve — fast response, zero overshoot. */
-export const EASE_CALIBRATED = [0.16, 1, 0.3, 1] as const;
+/** ColorOS Luminous fluid settling curve — silky deceleration, zero abrupt stop. */
+export const EASE_CALIBRATED = [0.22, 1, 0.36, 1] as const;
 
-/** Tactile spring for shared-element highlights, drawers, and active sliders. */
+/** Fluid shared-element spring for gliding capsules, tabs, and mobile sheets. */
 export const SPRING_TACTILE = {
   type: 'spring' as const,
-  stiffness: 460,
-  damping: 34,
-  mass: 0.78,
+  stiffness: 380,
+  damping: 32,
+  mass: 0.82,
+};
+
+/** Ultra-soft spring for page continuity and large frosted panel shifts. */
+export const SPRING_FLUID = {
+  type: 'spring' as const,
+  stiffness: 290,
+  damping: 30,
+  mass: 0.9,
+};
+
+/** Directional page transition variants inspired by ColorOS parallel view continuity. */
+export const PAGE_SHIFT_VARIANTS = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? 22 : -22,
+    scale: 0.986,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    scale: 1,
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction >= 0 ? -18 : 18,
+    scale: 0.99,
+  }),
 };
 
 /**
- * Hairline scroll-progress indicator anchored to the bottom of the sticky top bar.
+ * Hairline Luminous scroll-progress indicator anchored to the bottom of the sticky top bar.
  */
-export function ScrollProgressBar() {
+export const ScrollProgressBar = memo(function ScrollProgressBar() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
-    stiffness: 320,
-    damping: 36,
+    stiffness: 260,
+    damping: 34,
     restDelta: 0.001,
   });
 
@@ -33,19 +60,18 @@ export function ScrollProgressBar() {
     <motion.div
       aria-hidden="true"
       style={{ scaleX, transformOrigin: '0% 50%' }}
-      className="h-[2px] w-full bg-cyan-500/90 dark:bg-cyan-400/90 pointer-events-none"
+      className="h-[2px] w-full bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-500 pointer-events-none"
     />
   );
-}
+});
 
 /**
- * Subtle compositor-only viewport reveal for lower sections while keeping initial
- * above-the-fold content immediately readable.
+ * Compositor-only viewport reveal for lower sections with subtle lift and scale settle.
  */
 export function ScrollReveal({
   children,
   delay = 0,
-  y = 14,
+  y = 18,
   className,
 }: {
   children: ReactNode;
@@ -55,9 +81,35 @@ export function ScrollReveal({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.08 }}
+      initial={{ opacity: 0, y, scale: 0.99 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.06 }}
+      transition={{ duration: 0.44, delay, ease: EASE_CALIBRATED }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * Smooth entrance wrapper for scanner-level content switching and primary sections.
+ */
+export function FadeShiftBlock({
+  children,
+  delay = 0,
+  y = 12,
+  className,
+}: {
+  children: ReactNode;
+  delay?: number;
+  y?: number;
+  className?: string;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y, scale: 0.992 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.38, delay, ease: EASE_CALIBRATED }}
       className={className}
     >
@@ -67,24 +119,26 @@ export function ScrollReveal({
 }
 
 /**
- * Smooth entrance stagger wrapper for immediate above-the-fold sections & KPI rows.
+ * Staggered wrapper for KPI metric strips so cards cascade in fluidly like ColorOS widgets.
  */
-export function FadeShiftBlock({
+export function StaggerCard({
   children,
-  delay = 0,
-  y = 10,
+  index = 0,
   className,
 }: {
   children: ReactNode;
-  delay?: number;
-  y?: number;
+  index?: number;
   className?: string;
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, delay, ease: EASE_CALIBRATED }}
+      initial={{ opacity: 0, y: 14, scale: 0.975 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{
+        duration: 0.4,
+        delay: Math.min(index * 0.045, 0.24),
+        ease: EASE_CALIBRATED,
+      }}
       className={className}
     >
       {children}
@@ -94,9 +148,9 @@ export function FadeShiftBlock({
 
 /**
  * Smooth animated numeric readout using requestAnimationFrame interpolation.
- * Preserves tabular-nums width so neighboring labels never shift horizontally.
+ * Uses a ref-based render throttle and preserves tabular-nums width.
  */
-export function AnimatedNumber({
+export const AnimatedNumber = memo(function AnimatedNumber({
   value,
   decimals = 3,
   prefix = '',
@@ -118,13 +172,14 @@ export function AnimatedNumber({
       return;
     }
 
-    const durationMs = 260;
+    const durationMs = 340;
     const startMs = performance.now();
     let rafId = 0;
 
     function tick(now: number) {
       const t = Math.min(1, (now - startMs) / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
+      // Quintic ease-out matching ColorOS fluid counter settle
+      const eased = 1 - Math.pow(1 - t, 4);
       const next = startVal + delta * eased;
       currentRef.current = next;
       setDisplay(next);
@@ -145,17 +200,23 @@ export function AnimatedNumber({
       {display.toFixed(decimals)}
     </span>
   );
-}
+});
 
 /**
- * Subtle floating "Scroll to top" button that fades and rises smoothly after scrolling down.
+ * Frosted Luminous "Scroll to top" floating button that rises smoothly after scrolling down.
  */
-export function ScrollToTopButton() {
+export const ScrollToTopButton = memo(function ScrollToTopButton() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    let ticking = false;
     const onScroll = () => {
-      setVisible(window.scrollY > 280);
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        setVisible(window.scrollY > 260);
+        ticking = false;
+      });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
@@ -168,18 +229,18 @@ export function ScrollToTopButton() {
         <motion.button
           type="button"
           aria-label="Scroll to top"
-          initial={{ opacity: 0, y: 12, scale: 0.92 }}
+          initial={{ opacity: 0, y: 16, scale: 0.86 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 12, scale: 0.92 }}
-          whileHover={{ y: -2, scale: 1.04 }}
-          whileTap={{ scale: 0.94 }}
-          transition={{ duration: 0.18, ease: EASE_CALIBRATED }}
+          exit={{ opacity: 0, y: 14, scale: 0.88 }}
+          whileHover={{ y: -2.5, scale: 1.06 }}
+          whileTap={{ scale: 0.92 }}
+          transition={SPRING_TACTILE}
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="fixed bottom-5 right-5 z-40 p-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-sm text-slate-700 dark:text-slate-200 shadow-sm hover:border-cyan-500/70 hover:text-cyan-600 dark:hover:text-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+          className="fixed bottom-6 right-6 z-40 p-3 rounded-2xl luminous-panel text-slate-700 dark:text-slate-200 hover:text-cyan-600 dark:hover:text-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
         >
           <ArrowUp className="w-4 h-4" />
         </motion.button>
       )}
     </AnimatePresence>
   );
-}
+});

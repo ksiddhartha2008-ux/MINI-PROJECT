@@ -7,15 +7,47 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-luminous: cubic-bezier(0.16, 1, 0.3, 1);
+  --surface-glass-bg: rgba(255, 255, 255, 0.80);
+  --surface-glass-bg-strong: rgba(255, 255, 255, 0.90);
+  --surface-glass-border: rgba(15, 23, 42, 0.08);
+  --surface-glass-specular: rgba(255, 255, 255, 0.90);
+  --surface-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  --surface-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 14px 32px -12px rgba(6, 182, 212, 0.16);
+}
+
+.dark {
+  --surface-glass-bg: rgba(15, 23, 42, 0.68);
+  --surface-glass-bg-strong: rgba(11, 15, 24, 0.80);
+  --surface-glass-border: rgba(148, 163, 184, 0.14);
+  --surface-glass-specular: rgba(255, 255, 255, 0.06);
+  --surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 12px 32px -16px rgba(0, 0, 0, 0.55);
+  --surface-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.35), 0 16px 36px -14px rgba(6, 182, 212, 0.22);
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
-    transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color: #f4f6fa;
+    color: #0f172a;
+    transition:
+      background-color 320ms var(--ease-fluid),
+      color 320ms var(--ease-fluid);
+    overflow-x: hidden;
+  }
+
+  .dark body {
+    background-color: #060910;
+    color: #f1f5f9;
   }
 
   h1,
@@ -23,58 +55,169 @@
   h3,
   h4 {
     font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 
   button,
   [role="button"] {
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-      border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-      opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+      background-color 220ms var(--ease-fluid),
+      border-color 220ms var(--ease-fluid),
+      color 220ms var(--ease-fluid),
+      opacity 200ms var(--ease-fluid),
+      transform 220ms var(--ease-fluid),
+      box-shadow 240ms var(--ease-fluid);
   }
 
   button:not(:disabled):active,
   [role="button"]:not([aria-disabled="true"]):active {
-    transform: scale(0.975);
+    transform: scale(0.968);
   }
 
   button:focus-visible,
   select:focus-visible,
   input:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid rgb(6 182 212 / 0.8);
+    outline: 2px solid rgb(6 182 212 / 0.85);
     outline-offset: 2px;
+  }
+
+  select,
+  input[type="text"],
+  input[type="number"],
+  input[type="search"],
+  textarea {
+    transition:
+      border-color 200ms var(--ease-fluid),
+      background-color 200ms var(--ease-fluid),
+      box-shadow 200ms var(--ease-fluid);
+  }
+
+  select:focus,
+  input[type="text"]:focus,
+  input[type="number"]:focus,
+  input[type="search"]:focus,
+  textarea:focus {
+    border-color: rgb(6 182 212 / 0.65);
+    box-shadow: 0 0 0 3px rgb(6 182 212 / 0.14);
+    outline: none;
   }
 }
 
-/* Smooth tactile lift on primary buttons and elevated cards */
+/* ColorOS-inspired Luminous ambient backdrop — subtle, non-distracting radial light */
+.luminous-canvas {
+  position: relative;
+  background-image:
+    radial-gradient(60% 42% at 14% 0%, rgba(56, 189, 248, 0.08) 0%, transparent 70%),
+    radial-gradient(50% 38% at 88% 4%, rgba(99, 102, 241, 0.06) 0%, transparent 72%),
+    radial-gradient(45% 40% at 50% 100%, rgba(6, 182, 212, 0.05) 0%, transparent 70%);
+  background-attachment: fixed;
+}
+
+.dark .luminous-canvas {
+  background-image:
+    radial-gradient(60% 42% at 14% 0%, rgba(14, 165, 233, 0.13) 0%, transparent 68%),
+    radial-gradient(52% 40% at 88% 6%, rgba(99, 102, 241, 0.10) 0%, transparent 72%),
+    radial-gradient(48% 36% at 52% 100%, rgba(6, 182, 212, 0.07) 0%, transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Frosted Luminous panel surface with hairline specular edge */
+.luminous-panel {
+  background-color: var(--surface-glass-bg);
+  border: 1px solid var(--surface-glass-border);
+  box-shadow: inset 0 1px 0 var(--surface-glass-specular), var(--surface-shadow);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  transition:
+    border-color 260ms var(--ease-fluid),
+    background-color 280ms var(--ease-fluid),
+    box-shadow 280ms var(--ease-fluid),
+    transform 260ms var(--ease-fluid);
+}
+
+.luminous-chrome {
+  background-color: var(--surface-glass-bg-strong);
+  border-color: var(--surface-glass-border);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  transition:
+    background-color 280ms var(--ease-fluid),
+    border-color 280ms var(--ease-fluid),
+    box-shadow 280ms var(--ease-fluid);
+}
+
+/* Subtle fluid elevation shift for interactive cards */
+.card-interactive {
+  will-change: transform, box-shadow;
+  transition:
+    border-color 260ms var(--ease-fluid),
+    background-color 260ms var(--ease-fluid),
+    box-shadow 280ms var(--ease-fluid),
+    transform 260ms var(--ease-fluid);
+}
+
+.card-interactive:hover {
+  border-color: rgb(6 182 212 / 0.38);
+  box-shadow: inset 0 1px 0 var(--surface-glass-specular), var(--surface-shadow-hover);
+  transform: translateY(-2px);
+}
+
+/* Tactile ColorOS fluid button feedback */
 .btn-tactile {
   will-change: transform;
 }
 
 .btn-tactile:not(:disabled):hover {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px -4px rgb(6 182 212 / 0.3);
 }
 
 .btn-tactile:not(:disabled):active {
-  transform: translateY(0) scale(0.975);
+  transform: translateY(0) scale(0.962);
 }
 
-.card-interactive {
-  transition:
-    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+.btn-primary-fluid {
+  background: linear-gradient(135deg, #0891b2 0%, #0284c7 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 18px -6px rgba(6, 182, 212, 0.45);
+  will-change: transform, box-shadow;
 }
 
-.card-interactive:hover {
-  border-color: rgb(6 182 212 / 0.45);
-  transform: translateY(-1px);
+.btn-primary-fluid:not(:disabled):hover {
+  background: linear-gradient(135deg, #06b6d4 0%, #0ea5e9 100%);
+  transform: translateY(-1.5px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 24px -6px rgba(6, 182, 212, 0.55);
+}
+
+.btn-primary-fluid:not(:disabled):active {
+  transform: translateY(0) scale(0.965);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 3px 10px -4px rgba(6, 182, 212, 0.4);
+}
+
+/* Segmented track container (ColorOS fluid switcher) */
+.fluid-segment-track {
+  background-color: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .fluid-segment-track {
+  background-color: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.fluid-segment-thumb {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.dark .fluid-segment-thumb {
+  background-color: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.20);
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .tabular-nums {
@@ -83,8 +226,8 @@
 
 /* Refined thin scrollbars matching theme polarity */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -92,12 +235,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgb(148 163 184 / 0.38);
+  background: rgb(148 163 184 / 0.34);
   border-radius: 9999px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgb(71 85 105 / 0.55);
+  background: rgb(71 85 105 / 0.50);
 }
 
 ::-webkit-scrollbar-thumb:hover {
